@@ -146,14 +146,14 @@ export const getPublicRooms = createServerFn({ method: "GET" }).handler(async ()
   const supabase = getSupabaseServerClient();
   const { data, error } = await supabase
     .from("rooms")
-    .select("*, room_members(count)")
+    .select("*")
     .eq("visibility", "public")
     .eq("is_active", true)
     .order("created_at", { ascending: false })
     .limit(30);
 
   if (error) throw new Error(error.message);
-  return data;
+  return data ?? [];
 });
 
 export const updateRoomPlayback = createServerFn({ method: "POST" })
