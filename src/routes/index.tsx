@@ -16,7 +16,6 @@ import {
   CalendarCheck,
   CalendarDays,
   CheckCircle2,
-  Dices,
   Film,
   Flame,
   History,
@@ -30,18 +29,17 @@ export const Route = createFileRoute("/")({
     try {
       await context.queryClient.ensureQueryData(homeQuery());
     } catch {
-      // In case of transient network error during SSR prefetch, let client query handle fallback
     }
   },
   head: () => ({
     meta: [
-      { title: "Nontonime — Streaming Anime Subtitle Indonesia Terbaru" },
+      { title: "Renime — Streaming Anime Subtitle Indonesia Terbaru" },
       {
         name: "description",
         content:
           "Nonton anime subtitle Indonesia terlengkap dan terupdate gratis. Streaming lancar dengan pilihan kualitas 360p, 480p, hingga 720p HD.",
       },
-      { property: "og:title", content: "Nontonime — Streaming Anime Subtitle Indonesia Terbaru" },
+      { property: "og:title", content: "Renime — Streaming Anime Subtitle Indonesia Terbaru" },
       {
         property: "og:description",
         content:
@@ -52,7 +50,6 @@ export const Route = createFileRoute("/")({
   component: HomePage,
 });
 
-// Clean text-only popular genres (strictly no font-awesome icons)
 const POPULAR_GENRES = [
   { id: "action", name: "Action" },
   { id: "isekai", name: "Isekai" },
@@ -86,7 +83,6 @@ function HomePage() {
 
   return (
     <div className="mx-auto max-w-7xl space-y-12 sm:space-y-16 px-4 py-6 sm:py-8">
-      {/* Hero Section Loading / Carousel */}
       {isPending ? (
         <div className="aspect-[16/9] w-full animate-pulse rounded-3xl bg-muted/60 sm:aspect-[21/9]" />
       ) : null}
@@ -95,42 +91,12 @@ function HomePage() {
 
       {data && data.slider.length > 0 ? <HeroSlider items={data.slider.slice(0, 7)} /> : null}
 
-      {/* High-Quality Trending Anime Horizontal Slider */}
       {data && (data.hot.length > 0 || data.slider.length > 0) ? (
         <TrendingSlider
           items={data.hot.length > 0 ? data.hot.slice(0, 10) : data.slider.slice(0, 10)}
         />
       ) : null}
 
-      {/* Interactive Surprise Anime Roulette Banner */}
-      <section className="relative overflow-hidden rounded-2xl sm:rounded-3xl border border-primary/30 bg-gradient-to-r from-primary/15 via-primary/5 to-card p-5 sm:p-6 shadow-lg backdrop-blur-xs">
-        <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
-          <div className="flex items-center gap-3.5">
-            <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-primary text-primary-foreground shadow-md shadow-primary/30">
-              <Dices className="h-6 w-6" />
-            </span>
-            <div>
-              <h3 className="font-display text-base sm:text-lg font-bold text-foreground">
-                Bingung Mau Nonton Apa Hari Ini?
-              </h3>
-              <p className="text-xs sm:text-sm text-muted-foreground leading-snug">
-                Putar roda roulette takdir anime dan temukan serial menarik berikutnya secara
-                instan!
-              </p>
-            </div>
-          </div>
-          <button
-            type="button"
-            onClick={() => setGachaOpen(true)}
-            className="inline-flex h-10 shrink-0 items-center justify-center gap-2 rounded-xl bg-primary px-5 text-xs sm:text-sm font-bold text-primary-foreground shadow-md shadow-primary/30 transition-all hover:bg-primary/90 active:scale-95 cursor-pointer w-full sm:w-auto"
-          >
-            <Dices className="h-4 w-4" />
-            <span>Putar Anime Acak 🎲</span>
-          </button>
-        </div>
-      </section>
-
-      {/* Continue Watching Section */}
       {continueItems.length > 0 ? (
         <section className="space-y-4">
           <div className="flex items-center justify-between">
@@ -184,7 +150,6 @@ function HomePage() {
         </section>
       ) : null}
 
-      {/* Popular Genres Quick Navigation Bar (Clean typography, no icons) */}
       <section className="space-y-3.5">
         <div className="flex items-center justify-between">
           <div>
@@ -224,7 +189,6 @@ function HomePage() {
         </div>
       </section>
 
-      {/* Ongoing / Tayang Section */}
       <Shelf
         title={`Tayang Hari ${todayDay}`}
         icon={CalendarDays}
@@ -258,7 +222,6 @@ function HomePage() {
         isLoading={isPending}
       />
 
-      {/* Platform Features Highlight */}
       <section className="rounded-2xl sm:rounded-3xl border border-border/80 bg-card/60 p-6 sm:p-8 backdrop-blur-xs">
         <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-4">
           <div className="flex items-start gap-3.5">
@@ -319,13 +282,10 @@ function HomePage() {
         </div>
       </section>
 
-      {/* Floating Quick Tools (Scroll to Top, Gacha, Filter) */}
       <FloatingTools onOpenFilter={() => setFilterOpen(true)} />
 
-      {/* Anime Gacha Roulette Modal */}
       <AnimeGachaModal open={gachaOpen} onOpenChange={setGachaOpen} />
 
-      {/* Filter Drawer Panel */}
       <SearchFilterPanel open={filterOpen} onOpenChange={setFilterOpen} />
     </div>
   );
