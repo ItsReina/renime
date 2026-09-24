@@ -1,9 +1,20 @@
-import { createFileRoute, useNavigate } from "@tanstack/react-router";
-import { useEffect, useRef, useState } from "react";
+import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { getSupabaseBrowserClient } from "@/lib/supabase-client";
-import { joinRoom, updateRoomPlayback, sendRoomMessage, kickRoomMember, endRoom } from "@/lib/rooms.functions";
+import {
+  joinRoom,
+  updateRoomPlayback,
+  sendRoomMessage,
+  kickRoomMember,
+  endRoom,
+} from "@/lib/rooms.functions";
+import { fetchResolveServer } from "@/lib/anime.functions";
+import { streamQuery } from "@/lib/queries";
 import { useRoomRealtime } from "@/lib/use-room-realtime";
 import { VideoPlayer } from "@/components/anime/VideoPlayer";
+import { ServerList } from "@/components/anime/ServerList";
+import { cn } from "@/lib/utils";
 import {
   Users,
   Send,
@@ -12,13 +23,18 @@ import {
   Copy,
   Check,
   Crown,
-  LogOut,
   UserX,
   ThumbsUp,
   Heart,
   Laugh,
   Flame,
   PartyPopper,
+  MessageCircle,
+  Settings2,
+  ChevronLeft,
+  ChevronRight,
+  X,
+  Radio,
 } from "lucide-react";
 
 const REACTION_EMOJI = [
@@ -47,6 +63,10 @@ function RoomPage() {
   const [messageInput, setMessageInput] = useState("");
   const [copied, setCopied] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [mobilePanel, setMobilePanel] = useState<"player" | "chat">("player");
+  const [showServerPanel, setShowServerPanel] = useState(false);
+  const [currentStreamUrl, setCurrentStreamUrl] = useState<string | null>(null);
+  const [isResolving, setIsResolving] = useState(false);
   const chatEndRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -77,7 +97,33 @@ function RoomPage() {
     });
   }, [roomCode, navigate]);
 
-  const { messages, reactions, roomState, presence, broadcastReaction, setReady } = useRoomRealtime(
+  const stream = useQuery({
+    ...streamQuery(room?.episode_id ?? ""),
+    enabled: Boolean(room?.episode_id),
+  });
+
+  useEffect(() => {
+    if (stream.data?.defaultStreamingUrl) {
+      setCurrentStreamUrl(stream.data.defaultStreamingUrl);
+    }
+  }, [stream.data?.defaultStreamingUrl]);
+
+  const qualityGroups = useMemo(() => stream.data?.servers?.qualities ?? [], [stream.data]);
+
+  const handleServerSelect = async (serverId: string) => {
+    if (isResolving) return;
+    setIsResolving(true);
+    try {
+      const res = await fetchResolveServer({ data: { serverId } });
+      if (res.url) setCurrentStreamUrl(res.url);
+    } catch (err) {
+      console.error("Gagal mengganti server:", err);
+    } finally {
+      setIsResolving(false);
+    }
+  };
+
+  const { messages, reactions, roomState, presence, profiles, broadcastReaction, setReady } = useRoomRealtime(
     room?.id ?? "",
     currentUser,
   );
@@ -127,60 +173,164 @@ function RoomPage() {
 
   if (loadError) {
     return (
-      <div className="mx-auto max-w-md px-4 py-16 text-center">
+      <div className="mx-auto flex min-h-[60vh] max-w-md flex-col items-center justify-center gap-3 px-4 text-center">
         <p className="text-sm text-muted-foreground">{loadError}</p>
+        <Link
+          to="/nobar"
+          className="inline-flex items-center gap-1.5 rounded-lg bg-primary px-4 py-2 text-xs font-bold text-primary-foreground"
+        >
+          Kembali ke Nobar
+        </Link>
       </div>
     );
   }
 
   if (!room || !currentUser) {
     return (
-      <div className="mx-auto max-w-md px-4 py-16 text-center">
+      <div className="mx-auto flex min-h-[60vh] max-w-md flex-col items-center justify-center gap-3 px-4 text-center">
+        <div className="h-8 w-8 animate-spin rounded-full border-2 border-primary border-t-transparent" />
         <p className="text-sm text-muted-foreground">Memuat room...</p>
       </div>
     );
   }
 
   return (
-    <div className="mx-auto max-w-7xl px-4 py-6 sm:py-8">
-      <div className="grid gap-5 lg:grid-cols-[1fr_320px]">
-        <div className="space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="space-y-0.5">
-              <h1 className="font-display text-lg font-bold text-foreground">{room.name}</h1>
-              <p className="text-xs text-muted-foreground">
-                {room.anime_title}
-                {room.episode_title ? ` · ${room.episode_title}` : ""}
-              </p>
+    <div className="mx-auto max-w-[1600px] px-3 sm:px-4 py-4 sm:py-6">
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+        <div className="min-w-0 space-y-0.5">
+          <div className="flex items-center gap-2">
+            <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
+              <Radio className="h-3.5 w-3.5" />
+            </span>
+            <h1 className="truncate font-display text-base sm:text-lg font-bold text-foreground">
+              {room.name}
+            </h1>
+          </div>
+          <p className="truncate pl-9 text-xs text-muted-foreground">
+            {room.anime_title}
+            {room.episode_title ? ` · ${room.episode_title}` : ""}
+          </p>
+        </div>
+        <div className="flex shrink-0 items-center gap-2">
+          <button
+            type="button"
+            onClick={handleCopyCode}
+            className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-border/80 bg-secondary/40 px-3 text-xs font-mono font-bold text-foreground transition-colors hover:bg-secondary cursor-pointer"
+          >
+            {copied ? <Check className="h-3.5 w-3.5 text-emerald-500" /> : <Copy className="h-3.5 w-3.5" />}
+            <span>{roomCode}</span>
+          </button>
+          {isHost ? (
+            <button
+              type="button"
+              onClick={handleEndRoom}
+              className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-red-500/40 bg-red-500/10 px-3 text-xs font-bold text-red-500 transition-colors hover:bg-red-500/20 cursor-pointer"
+            >
+              <span>Akhiri</span>
+            </button>
+          ) : null}
+        </div>
+      </div>
+
+      <div className="mb-4 flex gap-1.5 rounded-xl border border-border/80 bg-card/60 p-1 lg:hidden">
+        <button
+          type="button"
+          onClick={() => setMobilePanel("player")}
+          className={cn(
+            "flex flex-1 items-center justify-center gap-1.5 rounded-lg py-2 text-xs font-bold transition-colors",
+            mobilePanel === "player" ? "bg-primary text-primary-foreground" : "text-muted-foreground",
+          )}
+        >
+          <Play className="h-3.5 w-3.5" />
+          <span>Player</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => setMobilePanel("chat")}
+          className={cn(
+            "flex flex-1 items-center justify-center gap-1.5 rounded-lg py-2 text-xs font-bold transition-colors",
+            mobilePanel === "chat" ? "bg-primary text-primary-foreground" : "text-muted-foreground",
+          )}
+        >
+          <MessageCircle className="h-3.5 w-3.5" />
+          <span>Chat ({messages.length})</span>
+        </button>
+      </div>
+
+      <div className="grid gap-4 lg:grid-cols-[1fr_360px]">
+        <div className={cn("space-y-4", mobilePanel !== "player" && "hidden lg:block")}>
+          {stream.isPending ? (
+            <div className="flex aspect-video w-full flex-col items-center justify-center gap-3 rounded-2xl border border-border/80 bg-black text-sm text-muted-foreground">
+              <div className="h-8 w-8 animate-spin rounded-full border-2 border-primary border-t-transparent" />
+              <span>Menyiapkan pemutar video...</span>
             </div>
-            <div className="flex items-center gap-2">
+          ) : stream.error ? (
+            <div className="flex aspect-video w-full flex-col items-center justify-center gap-3 rounded-2xl border border-red-500/30 bg-card p-6 text-center">
+              <p className="text-sm text-muted-foreground">Gagal memuat sumber video episode ini.</p>
               <button
                 type="button"
-                onClick={handleCopyCode}
-                className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-border/80 bg-secondary/40 px-2.5 text-xs font-mono font-bold text-foreground transition-colors hover:bg-secondary cursor-pointer"
+                onClick={() => stream.refetch()}
+                className="rounded-lg bg-primary px-4 py-2 text-xs font-bold text-primary-foreground cursor-pointer"
               >
-                {copied ? <Check className="h-3.5 w-3.5 text-emerald-500" /> : <Copy className="h-3.5 w-3.5" />}
-                <span>{roomCode}</span>
+                Coba Lagi
               </button>
-              {isHost ? (
-                <button
-                  type="button"
-                  onClick={handleEndRoom}
-                  className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-red-500/40 bg-red-500/10 px-2.5 text-xs font-bold text-red-500 transition-colors hover:bg-red-500/20 cursor-pointer"
-                >
-                  <span>Akhiri Room</span>
-                </button>
-              ) : null}
             </div>
+          ) : (
+            <VideoPlayer src={currentStreamUrl} />
+          )}
+
+          <div className="flex items-center justify-between gap-2">
+            <button
+              type="button"
+              onClick={() => setShowServerPanel((v) => !v)}
+              className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-border/80 bg-secondary/40 px-3 text-xs font-semibold text-foreground transition-colors hover:bg-secondary cursor-pointer"
+            >
+              <Settings2 className="h-3.5 w-3.5 text-primary" />
+              <span>Pilih Server</span>
+            </button>
+            {isResolving ? (
+              <span className="text-xs text-muted-foreground">Mengganti server...</span>
+            ) : null}
           </div>
 
-          <VideoPlayer src={null} />
+          {showServerPanel ? (
+            <div className="rounded-2xl border border-border/80 bg-card/60 p-4">
+              {qualityGroups.length > 0 ? (
+                <div className="space-y-3">
+                  {qualityGroups.map((group) => (
+                    <div key={group.quality} className="space-y-1.5">
+                      <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                        {group.quality}
+                      </p>
+                      <div className="flex flex-wrap gap-1.5">
+                        {group.serverList.map((s) => (
+                          <button
+                            key={s.serverId}
+                            type="button"
+                            onClick={() => handleServerSelect(s.serverId)}
+                            className="rounded-lg border border-border/80 bg-secondary/40 px-2.5 py-1.5 text-[11px] font-semibold text-foreground transition-colors hover:border-primary/50 hover:bg-secondary cursor-pointer"
+                          >
+                            {s.title}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <p className="text-xs text-muted-foreground">Server belum tersedia untuk episode ini.</p>
+              )}
+            </div>
+          ) : null}
 
           <div className="rounded-2xl border border-border/80 bg-card/60 p-4 space-y-3">
-            <div className="flex items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="flex items-center gap-2">
                 <span
-                  className={`h-2.5 w-2.5 rounded-full ${isPlaying ? "bg-emerald-500 animate-pulse" : "bg-muted-foreground"}`}
+                  className={cn(
+                    "h-2.5 w-2.5 rounded-full",
+                    isPlaying ? "bg-emerald-500 animate-pulse" : "bg-muted-foreground",
+                  )}
                 />
                 <span className="text-xs font-semibold text-foreground">
                   {isPlaying ? "Host memberi aba-aba: Mulai Sekarang" : "Menunggu aba-aba host"}
@@ -207,9 +357,8 @@ function RoomPage() {
                 </button>
               )}
             </div>
-            <p className="text-[11px] text-muted-foreground leading-relaxed">
-              Nobar bersifat sinkronisasi manual: setiap anggota memutar video di server masing-masing lalu menekan
-              Play saat host memberi aba-aba, karena beberapa server streaming tidak mendukung sinkronisasi otomatis.
+            <p className="text-[11px] leading-relaxed text-muted-foreground">
+              Nobar bersifat sinkronisasi manual: putar video lalu tekan Play saat host memberi aba-aba.
             </p>
           </div>
 
@@ -234,7 +383,7 @@ function RoomPage() {
                 return (
                   <span
                     key={r.id}
-                    className="inline-flex items-center gap-1 rounded-full bg-secondary/60 px-2 py-1 text-[10px] text-muted-foreground animate-in fade-in"
+                    className="inline-flex items-center gap-1 rounded-full bg-secondary/60 px-2 py-1 text-[10px] text-muted-foreground"
                   >
                     <Icon className="h-3 w-3 text-primary" />
                     <span>{r.authorName}</span>
@@ -245,18 +394,20 @@ function RoomPage() {
           ) : null}
         </div>
 
-        <div className="space-y-4">
+        <div className={cn("space-y-4", mobilePanel !== "chat" && "hidden lg:block")}>
           <div className="rounded-2xl border border-border/80 bg-card/60 p-4 space-y-2.5">
             <h2 className="flex items-center gap-2 text-xs font-bold uppercase tracking-wide text-muted-foreground">
               <Users className="h-3.5 w-3.5" />
               <span>Anggota ({presence.length})</span>
             </h2>
-            <div className="space-y-1.5 max-h-40 overflow-y-auto">
+            <div className="max-h-36 space-y-1.5 overflow-y-auto">
               {presence.map((p) => (
                 <div key={p.userId} className="flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-2 min-w-0">
+                  <div className="flex min-w-0 items-center gap-2">
                     <div className="relative h-6 w-6 shrink-0 overflow-hidden rounded-full bg-muted">
-                      {p.avatarUrl ? <img src={p.avatarUrl} alt={p.displayName} className="h-full w-full object-cover" /> : null}
+                      {p.avatarUrl ? (
+                        <img src={p.avatarUrl} alt={p.displayName} className="h-full w-full object-cover" />
+                      ) : null}
                     </div>
                     <span className="truncate text-xs text-foreground">{p.displayName}</span>
                     {room.host_id === p.userId ? <Crown className="h-3 w-3 shrink-0 text-amber-500" /> : null}
@@ -277,20 +428,56 @@ function RoomPage() {
             </div>
           </div>
 
-          <div className="flex flex-col rounded-2xl border border-border/80 bg-card/60 h-96">
-            <div className="flex-1 space-y-2.5 overflow-y-auto p-3.5">
-              {messages.map((m) => (
-                <div key={m.id} className="flex items-start gap-2">
-                  <div className="min-w-0 flex-1">
-                    <p className="text-[10px] font-semibold text-primary">
-                      {m.user_id === currentUser.id ? "Kamu" : presence.find((p) => p.userId === m.user_id)?.displayName ?? "Penonton"}
-                    </p>
-                    <p className="break-words text-xs text-foreground">{m.content}</p>
-                  </div>
-                </div>
-              ))}
+          <div className="flex h-[420px] flex-col rounded-2xl border border-border/80 bg-card/60 lg:h-[560px]">
+            <div className="flex items-center gap-2 border-b border-border/60 p-3.5">
+              <MessageCircle className="h-3.5 w-3.5 text-primary" />
+              <span className="text-xs font-bold text-foreground">Obrolan Nobar</span>
+            </div>
+
+            <div className="flex-1 space-y-3 overflow-y-auto p-3.5">
+              {messages.length === 0 ? (
+                <p className="py-8 text-center text-xs text-muted-foreground">
+                  Belum ada obrolan. Sapa teman nobarmu!
+                </p>
+              ) : (
+messages.map((m) => {
+                  const author = profiles[m.user_id];
+                  const isMine = m.user_id === currentUser.id;
+                  const displayAvatar = isMine ? currentUser.avatarUrl : author?.avatarUrl;
+                  const displayName = isMine ? "Kamu" : (author?.displayName ?? "Penonton");
+                  return (
+                    <div key={m.id} className={cn("flex items-start gap-2.5", isMine && "flex-row-reverse")}>
+                      <div className="relative h-7 w-7 shrink-0 overflow-hidden rounded-full bg-muted">
+                        {displayAvatar ? (
+                          <img src={displayAvatar} alt="" className="h-full w-full object-cover" />
+                        ) : (
+                          <div className="flex h-full w-full items-center justify-center text-[9px] font-bold text-muted-foreground">
+                            {displayName.charAt(0).toUpperCase()}
+                          </div>
+                        )}
+                      </div>
+                      <div className={cn("min-w-0 max-w-[75%] space-y-0.5", isMine && "items-end text-right")}>
+                        <p className="text-[10px] font-semibold text-muted-foreground">
+                          {displayName}
+                        </p>
+                        <div
+                          className={cn(
+                            "inline-block break-words rounded-2xl px-3 py-1.5 text-xs",
+                            isMine
+                              ? "rounded-tr-sm bg-primary text-primary-foreground"
+                              : "rounded-tl-sm bg-secondary text-foreground",
+                          )}
+                        >
+                          {m.content}
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })
+              )}
               <div ref={chatEndRef} />
             </div>
+
             <form onSubmit={handleSendMessage} className="flex items-center gap-2 border-t border-border/60 p-2.5">
               <input
                 type="text"
@@ -298,14 +485,15 @@ function RoomPage() {
                 onChange={(e) => setMessageInput(e.target.value)}
                 placeholder="Ketik pesan..."
                 maxLength={500}
-                className="h-9 flex-1 rounded-lg border border-border/80 bg-secondary/40 px-3 text-xs text-foreground placeholder:text-muted-foreground focus:border-primary/60 focus:outline-hidden"
+                className="h-10 flex-1 rounded-xl border border-border/80 bg-secondary/40 px-3.5 text-xs text-foreground placeholder:text-muted-foreground focus:border-primary/60 focus:outline-hidden"
               />
               <button
                 type="submit"
-                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-primary text-primary-foreground transition-all hover:bg-primary/90 active:scale-95 cursor-pointer"
+                disabled={!messageInput.trim()}
+                className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-primary text-primary-foreground transition-all hover:bg-primary/90 active:scale-95 disabled:opacity-40 cursor-pointer"
                 aria-label="Kirim pesan"
               >
-                <Send className="h-3.5 w-3.5" />
+                <Send className="h-4 w-4" />
               </button>
             </form>
           </div>
