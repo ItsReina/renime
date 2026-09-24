@@ -3,9 +3,12 @@ import { Link, useNavigate } from "@tanstack/react-router";
 import { ThemeToggle } from "./ThemeToggle";
 import { SearchFilterPanel } from "./SearchFilterPanel";
 import { SpotlightSearchModal } from "./SpotlightSearchModal";
+import { LoginModal } from "./LoginModal";
 import { readWatchlist } from "@/lib/watchlist";
 import { useQuery } from "@tanstack/react-query";
 import { searchQuery } from "@/lib/queries";
+import { getSupabaseBrowserClient } from "@/lib/supabase-client";
+import { signOut } from "@/lib/auth";
 import {
   ArrowRight,
   Bookmark,
@@ -14,12 +17,15 @@ import {
   Flame,
   History,
   Home,
+  LogOut,
   Loader2,
   Menu,
   Play,
   Search,
   SlidersHorizontal,
   Tags,
+  User,
+  Users,
   X,
 } from "lucide-react";
 
@@ -28,6 +34,12 @@ interface NavItem {
   label: string;
   icon: typeof Home;
   search?: Record<string, unknown>;
+}
+
+interface SessionState {
+  id: string;
+  displayName: string | null;
+  avatarUrl: string | null;
 }
 
 const NAV_MAIN: readonly NavItem[] = [
@@ -50,9 +62,13 @@ export function SiteHeader() {
   const [showSearchDropdown, setShowSearchDropdown] = useState(false);
   const [showFilterPanel, setShowFilterPanel] = useState(false);
   const [showSpotlight, setShowSpotlight] = useState(false);
+  const [showLogin, setShowLogin] = useState(false);
+  const [showUserMenu, setShowUserMenu] = useState(false);
   const [watchlistCount, setWatchlistCount] = useState(0);
+  const [session, setSession] = useState<SessionState | null>(null);
   const searchContainerRef = useRef<HTMLDivElement>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
+  const userMenuRef = useRef<HTMLDivElement>(null);
   const navigate = useNavigate();
 
   useEffect(() => {
@@ -62,6 +78,47 @@ export function SiteHeader() {
     updateCount();
     window.addEventListener("watchlist-updated", updateCount);
     return () => window.removeEventListener("watchlist-updated", updateCount);
+  }, []);
+
+  useEffect(() => {
+    const supabase = getSupabaseBrowserClient();
+
+    supabase.auth.getUser().then(({ data }) => {
+      if (!data.user) return;
+      supabase
+        .from("profiles")
+        .select("display_name, avatar_url")
+        .eq("id", data.user.id)
+        .single()
+        .then(({ data: profile }) => {
+          setSession({
+            id: data.user!.id,
+            displayName: profile?.display_name ?? data.user!.email ?? null,
+            avatarUrl: profile?.avatar_url ?? null,
+          });
+        });
+    });
+
+    const { data: subscription } = supabase.auth.onAuthStateChange((_event, newSession) => {
+      if (!newSession?.user) {
+        setSession(null);
+        return;
+      }
+      supabase
+        .from("profiles")
+        .select("display_name, avatar_url")
+        .eq("id", newSession.user.id)
+        .single()
+        .then(({ data: profile }) => {
+          setSession({
+            id: newSession.user.id,
+            displayName: profile?.display_name ?? newSession.user.email ?? null,
+            avatarUrl: profile?.avatar_url ?? null,
+          });
+        });
+    });
+
+    return () => subscription.subscription.unsubscribe();
   }, []);
 
   useEffect(() => {
@@ -77,6 +134,9 @@ export function SiteHeader() {
     const handleClickOutside = (e: MouseEvent) => {
       if (searchContainerRef.current && !searchContainerRef.current.contains(e.target as Node)) {
         setShowSearchDropdown(false);
+      }
+      if (userMenuRef.current && !userMenuRef.current.contains(e.target as Node)) {
+        setShowUserMenu(false);
       }
     };
     document.addEventListener("mousedown", handleClickOutside);
@@ -315,6 +375,70 @@ export function SiteHeader() {
 
             <ThemeToggle />
 
+            {session ? (
+              <div ref={userMenuRef} className="relative">
+                <button
+                  type="button"
+                  onClick={() => setShowUserMenu((v) => !v)}
+                  aria-label="Menu akun"
+                  className="flex h-9 w-9 items-center justify-center overflow-hidden rounded-full border border-border/80 bg-secondary/40 transition-colors hover:bg-secondary cursor-pointer"
+                >
+                  {session.avatarUrl ? (
+                    <img
+                      src={session.avatarUrl}
+                      alt={session.displayName ?? "Akun"}
+                      className="h-full w-full object-cover"
+                    />
+                  ) : (
+                    <User className="h-4 w-4 text-muted-foreground" />
+                  )}
+                </button>
+
+                {showUserMenu ? (
+                  <div className="absolute right-0 top-11 z-50 w-56 overflow-hidden rounded-xl border border-border bg-card p-1.5 shadow-xl">
+                    <div className="px-2.5 py-2 border-b border-border/60 mb-1">
+                      <p className="line-clamp-1 text-xs font-semibold text-foreground">
+                        {session.displayName}
+                      </p>
+                    </div>
+                    <Link
+                      to="/profil"
+                      onClick={() => setShowUserMenu(false)}
+                      className="flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-xs font-medium text-foreground transition-colors hover:bg-secondary"
+                    >
+                      <User className="h-3.5 w-3.5 text-muted-foreground" />
+                      <span>Profil Saya</span>
+                    </Link>
+                    <Link
+                      to="/nobar"
+                      onClick={() => setShowUserMenu(false)}
+                      className="flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-xs font-medium text-foreground transition-colors hover:bg-secondary"
+                    >
+                      <Users className="h-3.5 w-3.5 text-muted-foreground" />
+                      <span>Nobar</span>
+                    </Link>
+                    <button
+                      type="button"
+                      onClick={signOut}
+                      className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-xs font-medium text-red-500 transition-colors hover:bg-red-500/10 cursor-pointer"
+                    >
+                      <LogOut className="h-3.5 w-3.5" />
+                      <span>Keluar</span>
+                    </button>
+                  </div>
+                ) : null}
+              </div>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setShowLogin(true)}
+                className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-primary px-3.5 text-xs font-bold text-primary-foreground shadow-xs shadow-primary/30 transition-all hover:bg-primary/90 active:scale-95 cursor-pointer"
+              >
+                <User className="h-3.5 w-3.5" />
+                <span>Masuk</span>
+              </button>
+            )}
+
             <button
               id="mobile-menu-toggle"
               type="button"
@@ -402,6 +526,20 @@ export function SiteHeader() {
                   })}
                 </div>
               </div>
+
+              {!session ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setOpen(false);
+                    setShowLogin(true);
+                  }}
+                  className="flex w-full items-center justify-center gap-2 rounded-lg bg-primary p-2.5 text-xs font-bold text-primary-foreground cursor-pointer"
+                >
+                  <User className="h-4 w-4" />
+                  <span>Masuk ke Akun</span>
+                </button>
+              ) : null}
             </div>
           </div>
         ) : null}
@@ -409,10 +547,9 @@ export function SiteHeader() {
 
       <SearchFilterPanel isOpen={showFilterPanel} onClose={() => setShowFilterPanel(false)} />
 
-      <SpotlightSearchModal
-        open={showSpotlight}
-        onOpenChange={setShowSpotlight}
-      />
+      <SpotlightSearchModal open={showSpotlight} onOpenChange={setShowSpotlight} />
+
+      <LoginModal open={showLogin} onOpenChange={setShowLogin} />
     </>
   );
 }
