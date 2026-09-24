@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { AnimeCard } from "@/components/anime/AnimeCard";
 import { WatchlistButton } from "@/components/anime/WatchlistButton";
 import { ShareButton } from "@/components/anime/ShareButton";
+import { CreateRoomButton } from "@/components/anime/CreateRoomButton";
 import { ErrorState, LoadingState } from "@/components/anime/StateViews";
 import { animeDetailQuery } from "@/lib/queries";
 import { readHistory, type HistoryItem } from "@/lib/history";
@@ -219,6 +220,13 @@ export function AnimeDetailPage() {
                   title={anime.title}
                   poster={anime.poster}
                   variant="outline"
+                />
+
+                <CreateRoomButton
+                  animeId={anime.id}
+                  animeTitle={anime.title}
+                  poster={anime.poster}
+                  targetEpisode={targetEpisode}
                 />
 
                 {anime.batch ? (
