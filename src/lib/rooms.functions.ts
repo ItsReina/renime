@@ -1,0 +1,324 @@
+import { createServerFn } from "@tanstack/react-start";
+import { getSupabaseServerClient } from "./supabase-server";
+
+function generateRoomCode() {
+  const chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+  let code = "";
+  for (let i = 0; i < 6; i++) {
+    code += chars[Math.floor(Math.random() * chars.length)];
+  }
+  return code;
+}
+
+export const createRoom = createServerFn({ method: "POST" })
+  .validator(
+    (input: {
+      episodeId: string;
+      animeId: string;
+      animeTitle: string;
+      episodeTitle?: string;
+      poster?: string | null;
+      name?: string;
+      visibility?: "private" | "public";
+    }) => input,
+  )
+  .handler(async ({ data }) => {
+    const supabase = getSupabaseServerClient();
+    const {
+      data: { user },
+    } = await supabase.auth.getUser();
+
+    if (!user) {
+      throw new Error("Harus masuk untuk membuat room nobar");
+    }
+
+    let code = generateRoomCode();
+    for (let attempt = 0; attempt < 5; attempt++) {
+      const { data: existing } = await supabase
+        .from("rooms")
+        .select("id")
+        .eq("code", code)
+        .maybeSingle();
+      if (!existing) break;
+      code = generateRoomCode();
+    }
+
+    const { data: room, error } = await supabase
+      .from("rooms")
+      .insert({
+        code,
+        name: data.name?.trim() || "Nobar Bareng",
+        host_id: user.id,
+        episode_id: data.episodeId,
+        anime_id: data.animeId,
+        anime_title: data.animeTitle,
+        episode_title: data.episodeTitle ?? null,
+        poster: data.poster ?? null,
+        visibility: data.visibility ?? "private",
+      })
+      .select()
+      .single();
+
+    if (error) throw new Error(error.message);
+    return room;
+  });
+
+export const joinRoom = createServerFn({ method: "POST" })
+  .validator((input: { code: string }) => input)
+  .handler(async ({ data }) => {
+    const supabase = getSupabaseServerClient();
+    const {
+      data: { user },
+    } = await supabase.auth.getUser();
+
+    if (!user) {
+      throw new Error("Harus masuk untuk bergabung ke room nobar");
+    }
+
+    const { data: room, error: roomError } = await supabase
+      .from("rooms")
+      .select("*")
+      .eq("code", data.code.trim().toUpperCase())
+      .eq("is_active", true)
+      .maybeSingle();
+
+    if (roomError) throw new Error(roomError.message);
+    if (!room) throw new Error("Room tidak ditemukan atau sudah berakhir");
+
+    const { data: banned } = await supabase
+      .from("room_bans")
+      .select("id")
+      .eq("room_id", room.id)
+      .eq("user_id", user.id)
+      .maybeSingle();
+
+    if (banned) {
+      throw new Error("Kamu tidak dapat bergabung ke room ini");
+    }
+
+    const { data: memberCount } = await supabase
+      .from("room_members")
+      .select("id", { count: "exact", head: true })
+      .eq("room_id", room.id)
+      .is("left_at", null);
+
+    const currentCount = (memberCount as unknown as { length: number } | null)?.length ?? 0;
+    if (currentCount >= room.max_members) {
+      throw new Error("Room sudah penuh");
+    }
+
+    const { error: joinError } = await supabase.from("room_members").upsert(
+      {
+        room_id: room.id,
+        user_id: user.id,
+        role: "guest",
+        is_online: true,
+        left_at: null,
+      },
+      { onConflict: "room_id,user_id" },
+    );
+
+    if (joinError) throw new Error(joinError.message);
+
+    return room;
+  });
+
+export const leaveRoom = createServerFn({ method: "POST" })
+  .validator((input: { roomId: string }) => input)
+  .handler(async ({ data }) => {
+    const supabase = getSupabaseServerClient();
+    const {
+      data: { user },
+    } = await supabase.auth.getUser();
+
+    if (!user) throw new Error("Harus masuk");
+
+    await supabase
+      .from("room_members")
+      .update({ left_at: new Date().toISOString(), is_online: false })
+      .eq("room_id", data.roomId)
+      .eq("user_id", user.id);
+
+    return { success: true };
+  });
+
+export const getPublicRooms = createServerFn({ method: "GET" }).handler(async () => {
+  const supabase = getSupabaseServerClient();
+  const { data, error } = await supabase
+    .from("rooms")
+    .select("*, room_members(count)")
+    .eq("visibility", "public")
+    .eq("is_active", true)
+    .order("created_at", { ascending: false })
+    .limit(30);
+
+  if (error) throw new Error(error.message);
+  return data;
+});
+
+export const updateRoomPlayback = createServerFn({ method: "POST" })
+  .validator(
+    (input: {
+      roomId: string;
+      isPlaying: boolean;
+      lastAction: "play" | "pause" | "seek" | "change_episode" | "ended";
+      playbackSeconds?: number;
+    }) => input,
+  )
+  .handler(async ({ data }) => {
+    const supabase = getSupabaseServerClient();
+    const {
+      data: { user },
+    } = await supabase.auth.getUser();
+
+    if (!user) throw new Error("Harus masuk");
+
+    const { data: member } = await supabase
+      .from("room_members")
+      .select("role")
+      .eq("room_id", data.roomId)
+      .eq("user_id", user.id)
+      .single();
+
+    if (!member || (member.role !== "host" && member.role !== "co_host")) {
+      throw new Error("Hanya host yang dapat mengontrol aba-aba pemutaran");
+    }
+
+    const { error } = await supabase
+      .from("rooms")
+      .update({
+        is_playing: data.isPlaying,
+        last_action: data.lastAction,
+        playback_seconds: data.playbackSeconds ?? 0,
+        last_synced_at: new Date().toISOString(),
+      })
+      .eq("id", data.roomId);
+
+    if (error) throw new Error(error.message);
+
+    await supabase.from("room_events").insert({
+      room_id: data.roomId,
+      user_id: user.id,
+      kind: data.lastAction,
+      payload: { playbackSeconds: data.playbackSeconds ?? 0 },
+    });
+
+    return { success: true };
+  });
+
+export const sendRoomMessage = createServerFn({ method: "POST" })
+  .validator((input: { roomId: string; content: string; replyToId?: string }) => input)
+  .handler(async ({ data }) => {
+    const supabase = getSupabaseServerClient();
+    const {
+      data: { user },
+    } = await supabase.auth.getUser();
+
+    if (!user) throw new Error("Harus masuk");
+
+    const content = data.content.trim().slice(0, 500);
+    if (!content) throw new Error("Pesan tidak boleh kosong");
+
+    const { data: message, error } = await supabase
+      .from("room_messages")
+      .insert({
+        room_id: data.roomId,
+        user_id: user.id,
+        content,
+        reply_to_id: data.replyToId ?? null,
+      })
+      .select()
+      .single();
+
+    if (error) throw new Error(error.message);
+    return message;
+  });
+
+export const sendRoomReaction = createServerFn({ method: "POST" })
+  .validator((input: { roomId: string; emoji: string; playbackSeconds?: number }) => input)
+  .handler(async ({ data }) => {
+    const supabase = getSupabaseServerClient();
+    const {
+      data: { user },
+    } = await supabase.auth.getUser();
+
+    if (!user) throw new Error("Harus masuk");
+
+    const { error } = await supabase.from("room_reactions").insert({
+      room_id: data.roomId,
+      user_id: user.id,
+      emoji: data.emoji,
+      playback_seconds: data.playbackSeconds ?? null,
+    });
+
+    if (error) throw new Error(error.message);
+    return { success: true };
+  });
+
+export const kickRoomMember = createServerFn({ method: "POST" })
+  .validator((input: { roomId: string; userId: string; ban?: boolean; reason?: string }) => input)
+  .handler(async ({ data }) => {
+    const supabase = getSupabaseServerClient();
+    const {
+      data: { user },
+    } = await supabase.auth.getUser();
+
+    if (!user) throw new Error("Harus masuk");
+
+    const { data: room } = await supabase
+      .from("rooms")
+      .select("host_id")
+      .eq("id", data.roomId)
+      .single();
+
+    if (!room || room.host_id !== user.id) {
+      throw new Error("Hanya host yang dapat mengeluarkan anggota");
+    }
+
+    await supabase
+      .from("room_members")
+      .update({ left_at: new Date().toISOString(), is_online: false })
+      .eq("room_id", data.roomId)
+      .eq("user_id", data.userId);
+
+    if (data.ban) {
+      await supabase.from("room_bans").upsert(
+        {
+          room_id: data.roomId,
+          user_id: data.userId,
+          banned_by: user.id,
+          reason: data.reason ?? null,
+        },
+        { onConflict: "room_id,user_id" },
+      );
+    }
+
+    await supabase.from("room_events").insert({
+      room_id: data.roomId,
+      user_id: user.id,
+      kind: data.ban ? "ban" : "kick",
+      payload: { targetUserId: data.userId },
+    });
+
+    return { success: true };
+  });
+
+export const endRoom = createServerFn({ method: "POST" })
+  .validator((input: { roomId: string }) => input)
+  .handler(async ({ data }) => {
+    const supabase = getSupabaseServerClient();
+    const {
+      data: { user },
+    } = await supabase.auth.getUser();
+
+    if (!user) throw new Error("Harus masuk");
+
+    const { error } = await supabase
+      .from("rooms")
+      .update({ is_active: false, ended_at: new Date().toISOString() })
+      .eq("id", data.roomId)
+      .eq("host_id", user.id);
+
+    if (error) throw new Error(error.message);
+    return { success: true };
+  });
