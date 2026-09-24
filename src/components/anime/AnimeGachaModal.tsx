@@ -10,15 +10,25 @@ import {
 } from "@/components/ui/dialog";
 import { homeQuery } from "@/lib/queries";
 import { WatchlistButton } from "./WatchlistButton";
-import { Dices, Sparkles, RefreshCw, Play, Star, CheckCircle2, Flame, Layers } from "lucide-react";
+import {
+  Dices,
+  Sparkles,
+  RefreshCw,
+  Play,
+  Star,
+  CheckCircle2,
+  Flame,
+  Layers,
+  Shuffle,
+} from "lucide-react";
 import type { AnimeSummary } from "@/lib/anime-types";
 import { cn } from "@/lib/utils";
 
 const MOODS = [
-  { id: "all", label: "🎲 Semua Acak", desc: "Campuran segala genre" },
-  { id: "hot", label: "🔥 Sedang Tren", desc: "Anime ongoing paling ramai" },
-  { id: "completed", label: "✅ Sudah Tamat", desc: "Bisa langsung maraton sampai tamat" },
-  { id: "recommend", label: "⭐ Rekomendasi", desc: "Pilihan terbaik kurator" },
+  { id: "all", label: "Semua Acak", desc: "Campuran segala genre", icon: Shuffle },
+  { id: "hot", label: "Sedang Tren", desc: "Anime ongoing paling ramai", icon: Flame },
+  { id: "completed", label: "Sudah Tamat", desc: "Bisa langsung maraton sampai tamat", icon: CheckCircle2 },
+  { id: "recommend", label: "Rekomendasi", desc: "Pilihan terbaik kurator", icon: Star },
 ] as const;
 
 export function AnimeGachaModal({
@@ -33,7 +43,6 @@ export function AnimeGachaModal({
   const [isSpinning, setIsSpinning] = useState(false);
   const [result, setResult] = useState<AnimeSummary | null>(null);
 
-  // Pool of anime based on mood
   const getPool = useCallback((): AnimeSummary[] => {
     if (!homeData) return [];
     if (selectedMood === "hot") return homeData.hot;
@@ -68,7 +77,6 @@ export function AnimeGachaModal({
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-w-lg overflow-hidden border border-border/80 bg-background/95 p-0 backdrop-blur-2xl sm:rounded-3xl shadow-2xl">
-        {/* Header decoration banner */}
         <div className="relative overflow-hidden bg-gradient-to-r from-primary/25 via-primary/10 to-transparent p-5 sm:p-6 border-b border-border/60">
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2.5">
@@ -86,10 +94,10 @@ export function AnimeGachaModal({
             </div>
           </div>
 
-          {/* Mood pills selector */}
           <div className="flex flex-wrap gap-1.5 mt-4">
             {MOODS.map((mood) => {
               const active = selectedMood === mood.id;
+              const Icon = mood.icon;
               return (
                 <button
                   key={mood.id}
@@ -99,20 +107,20 @@ export function AnimeGachaModal({
                     setTimeout(spin, 50);
                   }}
                   className={cn(
-                    "rounded-lg px-2.5 py-1 text-xs font-semibold transition-all cursor-pointer",
+                    "inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-semibold transition-all cursor-pointer",
                     active
                       ? "bg-primary text-primary-foreground shadow-xs scale-102"
                       : "bg-secondary/60 text-muted-foreground hover:bg-secondary hover:text-foreground",
                   )}
                 >
-                  {mood.label}
+                  <Icon className="h-3.5 w-3.5" />
+                  <span>{mood.label}</span>
                 </button>
               );
             })}
           </div>
         </div>
 
-        {/* Roulette Display Area */}
         <div className="p-5 sm:p-6 space-y-5">
           {result ? (
             <div
@@ -122,7 +130,6 @@ export function AnimeGachaModal({
               )}
             >
               <div className="flex gap-4">
-                {/* Poster with shine effect */}
                 <div className="relative aspect-[2/3] w-24 shrink-0 overflow-hidden rounded-xl border border-border/80 bg-muted sm:w-28">
                   {result.poster ? (
                     <img
@@ -139,7 +146,6 @@ export function AnimeGachaModal({
                   ) : null}
                 </div>
 
-                {/* Details */}
                 <div className="flex flex-1 flex-col justify-between min-w-0">
                   <div className="space-y-1.5">
                     <div className="flex items-center gap-1.5">
@@ -190,7 +196,6 @@ export function AnimeGachaModal({
             </div>
           )}
 
-          {/* Action buttons */}
           <div className="flex items-center gap-2.5">
             <button
               type="button"
@@ -199,7 +204,7 @@ export function AnimeGachaModal({
               className="flex-1 inline-flex h-11 items-center justify-center gap-2 rounded-xl border border-border/80 bg-secondary/70 px-4 text-xs font-bold text-foreground transition-all hover:bg-secondary hover:text-primary active:scale-95 disabled:opacity-50 cursor-pointer"
             >
               <RefreshCw className={cn("h-4 w-4", isSpinning && "animate-spin text-primary")} />
-              <span>{isSpinning ? "Mengacak..." : "Putar Lagi 🎲"}</span>
+              <span>{isSpinning ? "Mengacak..." : "Putar Lagi"}</span>
             </button>
 
             {result ? (
