@@ -9,8 +9,6 @@ export interface RoomMessage {
   reply_to_id: string | null;
   is_pinned: boolean;
   created_at: string;
-  authorName?: string;
-  authorAvatar?: string | null;
 }
 
 export interface RoomReactionEvent {
@@ -36,12 +34,43 @@ export interface RoomMemberPresence {
   onlineAt: string;
 }
 
-export function useRoomRealtime(roomId: string, currentUser: { id: string; displayName: string; avatarUrl: string | null } | null) {
+export interface RoomProfile {
+  displayName: string;
+  avatarUrl: string | null;
+}
+
+export function useRoomRealtime(
+  roomId: string,
+  currentUser: { id: string; displayName: string; avatarUrl: string | null } | null,
+) {
   const [messages, setMessages] = useState<RoomMessage[]>([]);
   const [reactions, setReactions] = useState<RoomReactionEvent[]>([]);
   const [roomState, setRoomState] = useState<RoomState | null>(null);
   const [presence, setPresence] = useState<RoomMemberPresence[]>([]);
+  const [profiles, setProfiles] = useState<Record<string, RoomProfile>>({});
   const channelRef = useRef<ReturnType<ReturnType<typeof getSupabaseBrowserClient>["channel"]> | null>(null);
+  const knownUserIds = useRef<Set<string>>(new Set());
+
+  const loadProfiles = async (userIds: string[]) => {
+    const missing = userIds.filter((id) => !knownUserIds.current.has(id));
+    if (missing.length === 0) return;
+    missing.forEach((id) => knownUserIds.current.add(id));
+
+    const supabase = getSupabaseBrowserClient();
+    const { data } = await supabase
+      .from("profiles")
+      .select("id, display_name, avatar_url")
+      .in("id", missing);
+
+    if (!data) return;
+    setProfiles((prev) => {
+      const next = { ...prev };
+      for (const p of data) {
+        next[p.id] = { displayName: p.display_name ?? "Penonton", avatarUrl: p.avatar_url };
+      }
+      return next;
+    });
+  };
 
   useEffect(() => {
     if (!roomId || !currentUser) return;
@@ -55,7 +84,33 @@ export function useRoomRealtime(roomId: string, currentUser: { id: string; displ
       .order("created_at", { ascending: true })
       .limit(100)
       .then(({ data }) => {
-        if (data) setMessages(data as RoomMessage[]);
+        if (data) {
+          setMessages(data as RoomMessage[]);
+          loadProfiles([...new Set((data as RoomMessage[]).map((m) => m.user_id))]);
+        }
+      });
+
+    supabase
+      .from("room_members")
+      .select("user_id, role, profiles(display_name, avatar_url)")
+      .eq("room_id", roomId)
+      .is("left_at", null)
+      .then(({ data }) => {
+        if (!data) return;
+        setProfiles((prev) => {
+          const next = { ...prev };
+          for (const row of data as unknown as {
+            user_id: string;
+            profiles: { display_name: string | null; avatar_url: string | null } | null;
+          }[]) {
+            knownUserIds.current.add(row.user_id);
+            next[row.user_id] = {
+              displayName: row.profiles?.display_name ?? "Penonton",
+              avatarUrl: row.profiles?.avatar_url ?? null,
+            };
+          }
+          return next;
+        });
       });
 
     supabase
@@ -77,7 +132,9 @@ export function useRoomRealtime(roomId: string, currentUser: { id: string; displ
         "postgres_changes",
         { event: "INSERT", schema: "public", table: "room_messages", filter: `room_id=eq.${roomId}` },
         (payload) => {
-          setMessages((prev) => [...prev, payload.new as RoomMessage]);
+          const msg = payload.new as RoomMessage;
+          setMessages((prev) => [...prev, msg]);
+          loadProfiles([msg.user_id]);
         },
       )
       .on(
@@ -92,7 +149,12 @@ export function useRoomRealtime(roomId: string, currentUser: { id: string; displ
         setReactions((prev) => [...prev.slice(-20), reaction]);
       })
       .on("presence", { event: "sync" }, () => {
-        const state = channel.presenceState<{ displayName: string; avatarUrl: string | null; isReady: boolean; online_at: string }>();
+        const state = channel.presenceState<{
+          displayName: string;
+          avatarUrl: string | null;
+          isReady: boolean;
+          online_at: string;
+        }>();
         const list: RoomMemberPresence[] = Object.entries(state).map(([userId, entries]) => {
           const entry = entries[0];
           return {
@@ -141,5 +203,5 @@ export function useRoomRealtime(roomId: string, currentUser: { id: string; displ
     });
   };
 
-  return { messages, reactions, roomState, presence, broadcastReaction, setReady };
+  return { messages, reactions, roomState, presence, profiles, broadcastReaction, setReady };
 }
