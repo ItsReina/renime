@@ -2,16 +2,15 @@ import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { ThemeToggle } from "./ThemeToggle";
 import { SearchFilterPanel } from "./SearchFilterPanel";
-import { AnimeGachaModal } from "./AnimeGachaModal";
 import { SpotlightSearchModal } from "./SpotlightSearchModal";
 import { readWatchlist } from "@/lib/watchlist";
 import { useQuery } from "@tanstack/react-query";
 import { searchQuery } from "@/lib/queries";
 import {
+  ArrowRight,
   Bookmark,
   CalendarDays,
   CheckCircle2,
-  Dices,
   Flame,
   History,
   Home,
@@ -50,7 +49,6 @@ export function SiteHeader() {
   const [debouncedTerm, setDebouncedTerm] = useState("");
   const [showSearchDropdown, setShowSearchDropdown] = useState(false);
   const [showFilterPanel, setShowFilterPanel] = useState(false);
-  const [showGachaModal, setShowGachaModal] = useState(false);
   const [showSpotlight, setShowSpotlight] = useState(false);
   const [watchlistCount, setWatchlistCount] = useState(0);
   const searchContainerRef = useRef<HTMLDivElement>(null);
@@ -85,7 +83,6 @@ export function SiteHeader() {
     return () => document.removeEventListener("mousedown", handleClickOutside);
   }, []);
 
-  // Keyboard shortcut Ctrl+K or Cmd+K to open Spotlight Command Palette
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (
@@ -127,7 +124,6 @@ export function SiteHeader() {
 
       <header className="sticky top-0 z-50 border-b border-border/80 bg-background/90 backdrop-blur-md">
         <div className="mx-auto flex h-16 max-w-7xl items-center justify-between gap-3 px-4 sm:px-6">
-          {/* Left: Brand Logo & Desktop Nav */}
           <div className="flex items-center gap-6 lg:gap-8">
             <Link
               to="/"
@@ -138,11 +134,10 @@ export function SiteHeader() {
                 <Play className="h-4 w-4 fill-current ml-0.5" />
               </div>
               <span className="flex items-center tracking-tight text-base font-extrabold sm:text-lg">
-                nonton<span className="text-primary font-bold">ime</span>
+                Re<span className="text-primary font-bold">nime</span>
               </span>
             </Link>
 
-            {/* Desktop Navigation Links */}
             <nav id="desktop-main-nav" className="hidden lg:flex items-center gap-1">
               {NAV_MAIN.map((item) => {
                 const Icon = item.icon;
@@ -164,9 +159,7 @@ export function SiteHeader() {
             </nav>
           </div>
 
-          {/* Center/Right: Search Bar & Actions */}
           <div className="flex items-center gap-2 sm:gap-3">
-            {/* Desktop Instant Search Bar */}
             <div ref={searchContainerRef} className="relative hidden md:block w-64 lg:w-76">
               <form onSubmit={handleSearchSubmit} className="relative">
                 <Search className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground" />
@@ -199,7 +192,6 @@ export function SiteHeader() {
                 )}
               </form>
 
-              {/* Instant Search Dropdown Popover */}
               {showSearchDropdown && debouncedTerm ? (
                 <div className="absolute right-0 top-11 z-50 w-84 overflow-hidden rounded-xl border border-border bg-card p-2 shadow-xl">
                   <div className="flex items-center justify-between border-b border-border/60 px-2.5 py-1.5 text-[11px] font-semibold text-muted-foreground">
@@ -252,15 +244,15 @@ export function SiteHeader() {
                   <button
                     type="button"
                     onClick={handleSearchSubmit}
-                    className="block w-full border-t border-border/60 pt-2 pb-1 text-center text-xs font-semibold text-primary hover:text-primary/80 transition-colors"
+                    className="flex w-full items-center justify-center gap-1 border-t border-border/60 pt-2 pb-1 text-center text-xs font-semibold text-primary hover:text-primary/80 transition-colors"
                   >
-                    Lihat Semua Hasil Pencarian →
+                    <span>Lihat Semua Hasil Pencarian</span>
+                    <ArrowRight className="h-3.5 w-3.5" />
                   </button>
                 </div>
               ) : null}
             </div>
 
-            {/* Spotlight Search Command Palette Trigger */}
             <button
               type="button"
               onClick={() => setShowSpotlight(true)}
@@ -274,7 +266,6 @@ export function SiteHeader() {
               </kbd>
             </button>
 
-            {/* Filter & Discover Quick Button */}
             <button
               type="button"
               onClick={() => setShowFilterPanel(true)}
@@ -285,18 +276,6 @@ export function SiteHeader() {
               <span className="hidden lg:inline">Filter</span>
             </button>
 
-            {/* Random / Gacha Roulette Button */}
-            <button
-              type="button"
-              onClick={() => setShowGachaModal(true)}
-              title="Acak Anime / Mau Nonton Apa?"
-              className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-primary/30 bg-primary/10 px-2.5 text-xs font-bold text-primary transition-all hover:bg-primary/20 hover:scale-102 active:scale-95 cursor-pointer"
-            >
-              <Dices className="h-4 w-4" />
-              <span className="hidden md:inline">Acak</span>
-            </button>
-
-            {/* Mobile Search Button -> opens Spotlight */}
             <button
               type="button"
               onClick={() => setShowSpotlight(true)}
@@ -307,7 +286,6 @@ export function SiteHeader() {
               <Search className="h-4 w-4" />
             </button>
 
-            {/* Watchlist Quick Button with Counter */}
             <Link
               to="/watchlist"
               id="header-watchlist-btn"
@@ -324,7 +302,6 @@ export function SiteHeader() {
               ) : null}
             </Link>
 
-            {/* History Link (Desktop/Tablet) */}
             <Link
               to="/riwayat"
               id="header-history-btn"
@@ -336,10 +313,8 @@ export function SiteHeader() {
               <span className="hidden md:inline">Riwayat</span>
             </Link>
 
-            {/* Theme Toggle */}
             <ThemeToggle />
 
-            {/* Mobile Menu Hamburger */}
             <button
               id="mobile-menu-toggle"
               type="button"
@@ -352,14 +327,12 @@ export function SiteHeader() {
           </div>
         </div>
 
-        {/* Mobile Navigation Drawer */}
         {open ? (
           <div
             id="mobile-navigation-drawer"
             className="border-t border-border bg-card/98 px-4 py-4 backdrop-blur-md lg:hidden"
           >
             <div className="space-y-4">
-              {/* Mobile Menu Search */}
               <form onSubmit={handleSearchSubmit} className="relative">
                 <Search className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground" />
                 <input
@@ -371,7 +344,6 @@ export function SiteHeader() {
                 />
               </form>
 
-              {/* Main Categories Section */}
               <div>
                 <p className="px-1 mb-2 text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
                   Jelajahi
@@ -398,7 +370,6 @@ export function SiteHeader() {
                 </div>
               </div>
 
-              {/* User Collections Section */}
               <div>
                 <p className="px-1 mb-2 text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
                   Koleksi Saya
@@ -436,17 +407,11 @@ export function SiteHeader() {
         ) : null}
       </header>
 
-      {/* Overlay Search & Filter Drawer Panel */}
       <SearchFilterPanel isOpen={showFilterPanel} onClose={() => setShowFilterPanel(false)} />
 
-      {/* Anime Gacha Roulette Modal */}
-      <AnimeGachaModal open={showGachaModal} onOpenChange={setShowGachaModal} />
-
-      {/* Spotlight Command Palette Search Modal (⌘K) */}
       <SpotlightSearchModal
         open={showSpotlight}
         onOpenChange={setShowSpotlight}
-        onOpenGacha={() => setShowGachaModal(true)}
       />
     </>
   );
