@@ -9,7 +9,8 @@ import { AnimeGachaModal } from "@/components/anime/AnimeGachaModal";
 import { FloatingTools } from "@/components/anime/FloatingTools";
 import { SearchFilterPanel } from "@/components/anime/SearchFilterPanel";
 import { homeQuery, currentDayName } from "@/lib/queries";
-import { readHistory, type HistoryItem } from "@/lib/history";
+import { getSupabaseBrowserClient } from "@/lib/supabase-client";
+import { fetchProfileStats, type DbHistoryItem } from "@/lib/profile-data";
 import {
   ArrowRight,
   Bookmark,
@@ -69,16 +70,32 @@ const POPULAR_GENRES = [
 
 function HomePage() {
   const { data, isPending, error, refetch } = useQuery(homeQuery());
-  const [continueItems, setContinueItems] = useState<HistoryItem[]>([]);
+  const [continueItems, setContinueItems] = useState<DbHistoryItem[]>([]);
   const [gachaOpen, setGachaOpen] = useState(false);
   const [filterOpen, setFilterOpen] = useState(false);
   const todayDay = currentDayName();
 
   useEffect(() => {
-    const sync = () => setContinueItems(readHistory().slice(0, 10));
+    let cancelled = false;
+    const supabase = getSupabaseBrowserClient();
+
+    const sync = async () => {
+      const { data: authData } = await supabase.auth.getUser();
+      if (!authData.user || cancelled) return;
+      const stats = await fetchProfileStats(authData.user.id);
+      if (!cancelled) setContinueItems(stats.history.slice(0, 10));
+    };
+
     sync();
-    window.addEventListener("history-updated", sync);
-    return () => window.removeEventListener("history-updated", sync);
+
+    const {
+      data: { subscription },
+    } = supabase.auth.onAuthStateChange(() => sync());
+
+    return () => {
+      cancelled = true;
+      subscription.unsubscribe();
+    };
   }, []);
 
   return (
@@ -116,16 +133,16 @@ function HomePage() {
           <div className="edge-fade no-scrollbar -mx-4 flex gap-3.5 overflow-x-auto px-4 pb-2">
             {continueItems.map((item) => (
               <Link
-                key={item.episodeId}
+                key={item.episode_id}
                 to="/watch/$episodeId"
-                params={{ episodeId: item.episodeId }}
-                search={{ a: item.animeId }}
+                params={{ episodeId: item.episode_id }}
+                search={{ a: item.anime_id }}
                 className="group w-32 shrink-0 space-y-2 sm:w-40"
               >
                 <div className="relative aspect-[2/3] overflow-hidden rounded-xl border border-border/80 bg-muted shadow-xs transition group-hover:border-primary group-hover:shadow-md">
                   <img
-                    src={item.poster}
-                    alt={item.animeTitle}
+                    src={item.poster ?? ""}
+                    alt={item.anime_title}
                     loading="lazy"
                     className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
                   />
@@ -139,10 +156,10 @@ function HomePage() {
                   </div>
                 </div>
                 <p className="line-clamp-1 text-xs font-semibold text-card-foreground group-hover:text-primary transition-colors">
-                  {item.animeTitle}
+                  {item.anime_title}
                 </p>
                 <p className="line-clamp-1 text-[10px] text-muted-foreground">
-                  {item.episodeTitle}
+                  {item.episode_title}
                 </p>
               </Link>
             ))}
