@@ -130,3 +130,29 @@ export async function importWatchlistJson(userId: string, text: string): Promise
     return { count: 0, error: "Berkas JSON tidak dapat dibaca" };
   }
 }
+
+export async function fetchWatchProgress(userId: string, animeId: string) {
+  const supabase = getSupabaseBrowserClient();
+  const { data } = await supabase
+    .from("history")
+    .select("episode_id, watched_at")
+    .eq("user_id", userId)
+    .eq("anime_id", animeId)
+    .order("watched_at", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+
+  return data as { episode_id: string; watched_at: string } | null;
+}
+
+export async function fetchWatchedAnimeIds(userId: string, animeIds: string[]) {
+  if (animeIds.length === 0) return new Set<string>();
+  const supabase = getSupabaseBrowserClient();
+  const { data } = await supabase
+    .from("history")
+    .select("anime_id")
+    .eq("user_id", userId)
+    .in("anime_id", animeIds);
+
+  return new Set((data ?? []).map((d) => d.anime_id));
+}
