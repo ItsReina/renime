@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { motion, AnimatePresence } from "motion/react";
-import { isInWatchlist, toggleWatchlist } from "@/lib/watchlist";
+import { getSupabaseBrowserClient } from "@/lib/supabase-client";
+import { isInWatchlistDb, toggleWatchlistDb } from "@/lib/profile-data";
 import { cn } from "@/lib/utils";
 import { Bookmark, Check } from "lucide-react";
 import { toast } from "sonner";
@@ -17,31 +18,49 @@ export function WatchlistButton({
   animeId: string;
   title: string;
   poster: string | null;
-  variant?: "solid" | "glass" | "card-overlay";
+  variant?: "solid" | "glass" | "card-overlay" | "outline";
   size?: "sm" | "md" | "lg";
   showToast?: boolean;
   className?: string;
 }) {
+  const [userId, setUserId] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
   const [showSpark, setShowSpark] = useState(false);
+  const [isBusy, setIsBusy] = useState(false);
 
   useEffect(() => {
-    setSaved(isInWatchlist(animeId));
+    let cancelled = false;
+    const supabase = getSupabaseBrowserClient();
 
-    const handleSync = () => {
-      setSaved(isInWatchlist(animeId));
+    supabase.auth.getUser().then(async ({ data }) => {
+      if (!data.user || cancelled) return;
+      setUserId(data.user.id);
+      const inList = await isInWatchlistDb(data.user.id, animeId);
+      if (!cancelled) setSaved(inList);
+    });
+
+    return () => {
+      cancelled = true;
     };
-
-    window.addEventListener("watchlist-updated", handleSync);
-    return () => window.removeEventListener("watchlist-updated", handleSync);
   }, [animeId]);
 
-  const handleToggle = (e: React.MouseEvent) => {
+  const handleToggle = async (e: React.MouseEvent) => {
     e.preventDefault();
     e.stopPropagation();
 
-    const nowSaved = toggleWatchlist(animeId, title, poster ?? "");
+    if (!userId) {
+      if (showToast) {
+        toast.info("Masuk terlebih dahulu untuk menyimpan ke Watchlist");
+      }
+      return;
+    }
+
+    if (isBusy) return;
+    setIsBusy(true);
+
+    const nowSaved = await toggleWatchlistDb(userId, animeId, title, poster);
     setSaved(nowSaved);
+    setIsBusy(false);
 
     if (nowSaved) {
       setShowSpark(true);
@@ -71,24 +90,31 @@ export function WatchlistButton({
     lg: "h-5 w-5",
   }[size];
 
+  const isPillVariant = variant === "outline";
+
   return (
     <motion.button
       type="button"
       onClick={handleToggle}
+      disabled={isBusy}
       whileTap={{ scale: 0.82 }}
       whileHover={{ scale: 1.08 }}
       transition={{ type: "spring", stiffness: 450, damping: 22 }}
       aria-label={saved ? "Hapus dari watchlist" : "Simpan ke watchlist"}
       title={saved ? "Tersimpan di Watchlist" : "Simpan ke Watchlist"}
       className={cn(
-        "relative inline-flex shrink-0 items-center justify-center border transition-colors select-none cursor-pointer",
-        sizeClasses,
+        "relative inline-flex shrink-0 items-center justify-center border transition-colors select-none cursor-pointer disabled:opacity-60",
+        isPillVariant
+          ? "gap-2 rounded-full px-5 py-3 text-sm font-bold"
+          : sizeClasses,
         variant === "glass" &&
           "border-white/20 bg-black/40 text-white backdrop-blur-md hover:bg-black/60",
         variant === "solid" &&
           "border-border/80 bg-secondary/60 text-foreground hover:bg-secondary hover:text-primary",
         variant === "card-overlay" &&
           "border-white/25 bg-black/65 text-white/90 backdrop-blur-md hover:bg-black/85 hover:text-white shadow-md",
+        variant === "outline" &&
+          "border-border/80 bg-card text-foreground hover:border-primary/50 hover:text-primary",
         saved &&
           (variant === "card-overlay"
             ? "border-primary/80 bg-primary text-primary-foreground shadow-md shadow-primary/30"
@@ -108,7 +134,8 @@ export function WatchlistButton({
         />
       </motion.div>
 
-      {/* Spring-based celebratory spark rings when added */}
+      {isPillVariant ? <span>{saved ? "Tersimpan" : "Watchlist"}</span> : null}
+
       <AnimatePresence>
         {showSpark ? (
           <>
