@@ -7,7 +7,8 @@ import { WatchEnhancements } from "@/components/anime/WatchEnhancements";
 import { ErrorState, LoadingState } from "@/components/anime/StateViews";
 import { animeDetailQuery, streamQuery } from "@/lib/queries";
 import { fetchResolveServer } from "@/lib/anime.functions";
-import { saveHistory } from "@/lib/history";
+import { getSupabaseBrowserClient } from "@/lib/supabase-client";
+import { upsertHistory } from "@/lib/profile-data";
 import { cn } from "@/lib/utils";
 
 export const Route = createFileRoute("/watch/$episodeId")({
@@ -143,13 +144,17 @@ function WatchPage() {
     if (!stream.data) return;
     const animeTitle = anime.data?.title || stream.data.title;
     const poster = anime.data?.poster || "";
-    saveHistory({
-      episodeId,
-      animeId: resolvedAnimeId,
-      animeTitle,
-      episodeTitle: stream.data.title,
-      poster,
-      watchedAt: Date.now(),
+
+    const supabase = getSupabaseBrowserClient();
+    supabase.auth.getUser().then(({ data }) => {
+      if (!data.user) return;
+      upsertHistory(data.user.id, {
+        episodeId,
+        animeId: resolvedAnimeId,
+        animeTitle,
+        episodeTitle: stream.data!.title,
+        poster: poster || null,
+      });
     });
   }, [stream.data, anime.data, resolvedAnimeId, episodeId]);
 
