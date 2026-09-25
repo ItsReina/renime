@@ -1,49 +1,47 @@
-import { createFileRoute, Link } from "@tanstack/react-router";
+import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   Bookmark,
   Search,
   Download,
   Upload,
-  Star,
-  Check,
   Play,
   X,
   Compass,
   FileJson,
-  Sparkles,
+  Loader2,
 } from "lucide-react";
 import { SectionTitle } from "@/components/anime/StateViews";
+import { getSupabaseBrowserClient } from "@/lib/supabase-client";
 import {
-  readWatchlist,
-  removeFromWatchlist,
-  updateWatchlistItem,
-  exportWatchlist,
-  importWatchlist,
-  type WatchlistItem,
-  type WatchlistStatus,
-} from "@/lib/watchlist";
+  fetchProfileStats,
+  removeWatchlistItem,
+  updateWatchlistStatus,
+  exportWatchlistJson,
+  importWatchlistJson,
+  type DbWatchlistItem,
+} from "@/lib/profile-data";
 import { cn } from "@/lib/utils";
 
 export const Route = createFileRoute("/watchlist")({
   head: () => ({
     meta: [
-      { title: "Watchlist Saya — Nontonime" },
+      { title: "Watchlist Saya — Renime" },
       {
         name: "description",
-        content: "Daftar anime yang disimpan untuk ditonton nanti di Nontonime.",
+        content: "Daftar anime yang disimpan untuk ditonton nanti di Renime.",
       },
-      { property: "og:title", content: "Watchlist Saya — Nontonime" },
+      { property: "og:title", content: "Watchlist Saya — Renime" },
       {
         property: "og:description",
-        content: "Daftar anime yang disimpan untuk ditonton nanti di Nontonime.",
+        content: "Daftar anime yang disimpan untuk ditonton nanti di Renime.",
       },
     ],
   }),
   component: WatchlistPage,
 });
 
-type FilterTab = "all" | WatchlistStatus;
+type FilterTab = "all" | "watching" | "plan" | "completed";
 
 const TABS: { id: FilterTab; label: string; icon: string }[] = [
   { id: "all", label: "Semua", icon: "fa-solid fa-layer-group" },
@@ -53,7 +51,10 @@ const TABS: { id: FilterTab; label: string; icon: string }[] = [
 ];
 
 function WatchlistPage() {
-  const [items, setItems] = useState<WatchlistItem[]>([]);
+  const navigate = useNavigate();
+  const [userId, setUserId] = useState<string | null>(null);
+  const [items, setItems] = useState<DbWatchlistItem[]>([]);
+  const [isLoading, setIsLoading] = useState(true);
   const [activeTab, setActiveTab] = useState<FilterTab>("all");
   const [searchQuery, setSearchQuery] = useState("");
   const [showBackupModal, setShowBackupModal] = useState(false);
@@ -61,20 +62,22 @@ function WatchlistPage() {
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
-    const sync = () => setItems(readWatchlist());
-    sync();
-    window.addEventListener("watchlist-updated", sync);
-    return () => window.removeEventListener("watchlist-updated", sync);
-  }, []);
+    const supabase = getSupabaseBrowserClient();
+    supabase.auth.getUser().then(async ({ data }) => {
+      if (!data.user) {
+        navigate({ to: "/" });
+        return;
+      }
+      setUserId(data.user.id);
+      const stats = await fetchProfileStats(data.user.id);
+      setItems(stats.watchlist);
+      setIsLoading(false);
+    });
+  }, [navigate]);
 
-  // Filter and search
   const filteredItems = useMemo(() => {
     return items.filter((item) => {
-      // Tab filter
-      if (activeTab !== "all" && item.status !== activeTab) {
-        return false;
-      }
-      // Search filter
+      if (activeTab !== "all" && item.status !== activeTab) return false;
       if (searchQuery.trim()) {
         const q = searchQuery.toLowerCase().trim();
         return item.title.toLowerCase().includes(q);
@@ -83,7 +86,6 @@ function WatchlistPage() {
     });
   }, [items, activeTab, searchQuery]);
 
-  // Counts per tab
   const counts = useMemo(() => {
     return {
       all: items.length,
@@ -93,37 +95,45 @@ function WatchlistPage() {
     };
   }, [items]);
 
-  // Handle export
+  const handleRemove = async (animeId: string) => {
+    if (!userId) return;
+    setItems((prev) => prev.filter((i) => i.anime_id !== animeId));
+    await removeWatchlistItem(userId, animeId);
+  };
+
+  const handleStatusChange = async (animeId: string, status: "watching" | "plan" | "completed") => {
+    if (!userId) return;
+    setItems((prev) => prev.map((i) => (i.anime_id === animeId ? { ...i, status } : i)));
+    await updateWatchlistStatus(userId, animeId, status);
+  };
+
   const handleExport = () => {
-    const json = exportWatchlist();
+    const json = exportWatchlistJson(items);
     const blob = new Blob([json], { type: "application/json" });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = `nontonime-watchlist-${new Date().toISOString().slice(0, 10)}.json`;
+    a.download = `renime-watchlist-${new Date().toISOString().slice(0, 10)}.json`;
     document.body.appendChild(a);
     a.click();
     document.body.removeChild(a);
     URL.revokeObjectURL(url);
   };
 
-  // Handle import from file
   const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
-    if (!file) return;
+    if (!file || !userId) return;
     const reader = new FileReader();
-    reader.onload = (event) => {
+    reader.onload = async (event) => {
       const text = event.target?.result;
       if (typeof text === "string") {
-        const result = importWatchlist(text);
+        const result = await importWatchlistJson(userId, text);
         if (result.error) {
           setImportNotice({ msg: result.error, error: true });
         } else {
-          setImportNotice({
-            msg: `Berhasil memulihkan ${result.count} anime ke Watchlist!`,
-            error: false,
-          });
-          setItems(readWatchlist());
+          setImportNotice({ msg: `Berhasil memulihkan ${result.count} anime ke Watchlist!`, error: false });
+          const stats = await fetchProfileStats(userId);
+          setItems(stats.watchlist);
         }
       }
     };
@@ -131,9 +141,16 @@ function WatchlistPage() {
     if (fileInputRef.current) fileInputRef.current.value = "";
   };
 
+  if (isLoading) {
+    return (
+      <div className="flex min-h-[60vh] items-center justify-center">
+        <Loader2 className="h-6 w-6 animate-spin text-primary" />
+      </div>
+    );
+  }
+
   return (
-    <div className="mx-auto max-w-7xl space-y-6 px-4 py-8">
-      {/* Page Header */}
+    <div className="mx-auto max-w-7xl space-y-6 px-4 py-6 sm:py-8">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <SectionTitle title="Watchlist Saya" icon="fa-solid fa-bookmark" />
@@ -143,11 +160,10 @@ function WatchlistPage() {
         </div>
 
         <div className="flex items-center gap-2">
-          {/* Backup / Export / Import button */}
           <button
             type="button"
             onClick={() => setShowBackupModal(true)}
-            className="press-soft inline-flex items-center gap-1.5 rounded-xl border border-border/80 bg-card px-3 py-1.5 text-xs font-semibold text-foreground hover:bg-accent transition-all shadow-xs"
+            className="press-soft inline-flex items-center gap-1.5 rounded-xl border border-border/80 bg-card px-3 py-1.5 text-xs font-semibold text-foreground hover:bg-accent transition-all shadow-xs cursor-pointer"
           >
             <FileJson className="h-3.5 w-3.5 text-primary" />
             Cadangkan / Impor
@@ -161,10 +177,8 @@ function WatchlistPage() {
         </div>
       </div>
 
-      {/* Status Filter Tabs & Search Bar */}
       {items.length > 0 ? (
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-border/70 pb-4">
-          {/* Category Tabs */}
           <div className="flex items-center gap-1 overflow-x-auto no-scrollbar py-0.5">
             {TABS.map((tab) => {
               const count = counts[tab.id];
@@ -174,7 +188,7 @@ function WatchlistPage() {
                   key={tab.id}
                   onClick={() => setActiveTab(tab.id)}
                   className={cn(
-                    "press-soft inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-bold whitespace-nowrap transition-all",
+                    "press-soft inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-bold whitespace-nowrap transition-all cursor-pointer",
                     isActive
                       ? "bg-primary text-primary-foreground shadow-xs"
                       : "bg-secondary/60 text-muted-foreground hover:bg-secondary hover:text-foreground",
@@ -195,7 +209,6 @@ function WatchlistPage() {
             })}
           </div>
 
-          {/* Quick filter search */}
           <div className="relative w-full sm:w-60">
             <Search className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground" />
             <input
@@ -209,7 +222,7 @@ function WatchlistPage() {
               <button
                 type="button"
                 onClick={() => setSearchQuery("")}
-                className="absolute right-2.5 top-1/2 -translate-y-1/2 p-0.5 text-muted-foreground hover:text-foreground"
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 p-0.5 text-muted-foreground hover:text-foreground cursor-pointer"
               >
                 <X className="h-3 w-3" />
               </button>
@@ -218,7 +231,6 @@ function WatchlistPage() {
         </div>
       ) : null}
 
-      {/* Main Content Items */}
       {items.length === 0 ? (
         <div className="rounded-3xl border border-border/80 bg-card/60 px-6 py-16 text-center space-y-3 backdrop-blur-xs">
           <div className="flex h-12 w-12 mx-auto items-center justify-center rounded-2xl bg-primary/10 text-primary">
@@ -242,7 +254,7 @@ function WatchlistPage() {
             <button
               type="button"
               onClick={() => setShowBackupModal(true)}
-              className="press-soft inline-flex items-center gap-2 rounded-full border border-border bg-card px-5 py-2.5 text-xs font-bold text-foreground shadow-sm hover:bg-accent"
+              className="press-soft inline-flex items-center gap-2 rounded-full border border-border bg-card px-5 py-2.5 text-xs font-bold text-foreground shadow-sm hover:bg-accent cursor-pointer"
             >
               <Upload className="h-3.5 w-3.5 text-primary" />
               Pulihkan dari Cadangan
@@ -260,7 +272,7 @@ function WatchlistPage() {
               setActiveTab("all");
               setSearchQuery("");
             }}
-            className="text-xs font-bold text-primary hover:underline"
+            className="text-xs font-bold text-primary hover:underline cursor-pointer"
           >
             Reset Filter
           </button>
@@ -271,14 +283,10 @@ function WatchlistPage() {
             const currentStatus = item.status || "plan";
             return (
               <div
-                key={item.animeId}
+                key={item.anime_id}
                 className="group relative flex flex-col justify-between overflow-hidden rounded-2xl border border-border/80 bg-card shadow-xs transition-all hover:border-primary/50"
               >
-                <Link
-                  to="/anime/$animeId"
-                  params={{ animeId: item.animeId }}
-                  className="card-lift block"
-                >
+                <Link to="/anime/$animeId" params={{ animeId: item.anime_id }} className="card-lift block">
                   <div className="relative aspect-[2/3] overflow-hidden bg-muted">
                     {item.poster ? (
                       <img
@@ -298,7 +306,6 @@ function WatchlistPage() {
                       </div>
                     </div>
 
-                    {/* Status Badge */}
                     <div className="absolute top-2 left-2">
                       <span
                         className={cn(
@@ -326,32 +333,27 @@ function WatchlistPage() {
                   </div>
                 </Link>
 
-                {/* Card Controls Footer: Status Selector & Remove */}
                 <div className="p-2.5 pt-0 border-t border-border/40 mt-1 flex items-center justify-between gap-1 text-[11px]">
-                  {/* Status Dropdown */}
                   <select
                     value={currentStatus}
                     onChange={(e) =>
-                      updateWatchlistItem(item.animeId, {
-                        status: e.target.value as WatchlistStatus,
-                      })
+                      handleStatusChange(item.anime_id, e.target.value as "watching" | "plan" | "completed")
                     }
                     className="h-6 w-full rounded-md border border-border/70 bg-secondary/60 px-1.5 text-[10px] font-semibold text-foreground focus:outline-hidden"
                   >
-                    <option value="watching">▶ Sedang Ditonton</option>
-                    <option value="plan">⏳ Rencana Tonton</option>
-                    <option value="completed">✓ Selesai Ditonton</option>
+                    <option value="watching">Sedang Ditonton</option>
+                    <option value="plan">Rencana Tonton</option>
+                    <option value="completed">Selesai Ditonton</option>
                   </select>
 
-                  {/* Remove Button */}
                   <button
                     onClick={(e) => {
                       e.preventDefault();
-                      removeFromWatchlist(item.animeId);
+                      handleRemove(item.anime_id);
                     }}
                     aria-label="Hapus dari watchlist"
                     title="Hapus dari watchlist"
-                    className="press-soft flex h-6 w-6 shrink-0 items-center justify-center rounded-md border border-border/60 bg-muted/40 text-muted-foreground hover:bg-destructive/20 hover:text-destructive hover:border-destructive/30 transition-colors"
+                    className="press-soft flex h-6 w-6 shrink-0 items-center justify-center rounded-md border border-border/60 bg-muted/40 text-muted-foreground hover:bg-red-500/20 hover:text-red-500 hover:border-red-500/30 transition-colors cursor-pointer"
                   >
                     <X className="h-3 w-3" />
                   </button>
@@ -362,24 +364,17 @@ function WatchlistPage() {
         </div>
       )}
 
-      {/* Backup & Restore Modal */}
       {showBackupModal ? (
-        <div
-          role="dialog"
-          aria-modal="true"
-          className="fixed inset-0 z-50 flex items-center justify-center p-4"
-        >
+        <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 flex items-center justify-center p-4">
           <div
             className="fixed inset-0 bg-black/60 backdrop-blur-xs"
             onClick={() => setShowBackupModal(false)}
           />
-          <div className="relative z-10 w-full max-w-md rounded-2xl border border-border bg-card p-5 shadow-2xl space-y-4 animate-in zoom-in-95">
+          <div className="relative z-10 w-full max-w-md rounded-2xl border border-border bg-card p-5 shadow-2xl space-y-4">
             <div className="flex items-center justify-between border-b border-border/60 pb-3">
               <div className="flex items-center gap-2">
                 <FileJson className="h-4 w-4 text-primary" />
-                <h3 className="text-sm font-bold text-foreground">
-                  Cadangkan & Pulihkan Watchlist
-                </h3>
+                <h3 className="text-sm font-bold text-foreground">Cadangkan & Pulihkan Watchlist</h3>
               </div>
               <button
                 type="button"
@@ -387,15 +382,15 @@ function WatchlistPage() {
                   setShowBackupModal(false);
                   setImportNotice(null);
                 }}
-                className="p-1 text-muted-foreground hover:text-foreground rounded-lg"
+                className="p-1 text-muted-foreground hover:text-foreground rounded-lg cursor-pointer"
               >
                 <X className="h-4 w-4" />
               </button>
             </div>
 
             <p className="text-xs text-muted-foreground leading-relaxed">
-              Karena data Watchlist tersimpan secara privat di peramban tanpa akun, kamu bisa
-              mengunduh berkas cadangan JSON dan memindahkannya ke perangkat lain kapan saja.
+              Watchlist tersimpan di akunmu, tapi kamu tetap bisa mengunduh cadangan JSON atau memulihkan
+              daftar dari berkas lama kapan saja.
             </p>
 
             {importNotice ? (
@@ -403,7 +398,7 @@ function WatchlistPage() {
                 className={cn(
                   "rounded-xl p-3 text-xs font-semibold",
                   importNotice.error
-                    ? "bg-destructive/10 text-destructive border border-destructive/20"
+                    ? "bg-red-500/10 text-red-500 border border-red-500/20"
                     : "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20",
                 )}
               >
@@ -412,7 +407,6 @@ function WatchlistPage() {
             ) : null}
 
             <div className="space-y-3 pt-1">
-              {/* Export Button */}
               <div className="rounded-xl border border-border/80 bg-secondary/30 p-3 flex items-center justify-between gap-3">
                 <div>
                   <h4 className="text-xs font-bold text-foreground">Ekspor ke Berkas JSON</h4>
@@ -424,19 +418,18 @@ function WatchlistPage() {
                   type="button"
                   onClick={handleExport}
                   disabled={items.length === 0}
-                  className="press-soft inline-flex items-center gap-1.5 rounded-xl bg-primary px-3.5 py-2 text-xs font-bold text-primary-foreground hover:bg-primary/90 disabled:opacity-50 disabled:cursor-not-allowed shadow-xs shrink-0"
+                  className="press-soft inline-flex items-center gap-1.5 rounded-xl bg-primary px-3.5 py-2 text-xs font-bold text-primary-foreground hover:bg-primary/90 disabled:opacity-50 disabled:cursor-not-allowed shadow-xs shrink-0 cursor-pointer"
                 >
                   <Download className="h-3.5 w-3.5" />
                   Unduh JSON
                 </button>
               </div>
 
-              {/* Import Button */}
               <div className="rounded-xl border border-border/80 bg-secondary/30 p-3 flex items-center justify-between gap-3">
                 <div>
                   <h4 className="text-xs font-bold text-foreground">Pulihkan dari Berkas JSON</h4>
                   <p className="text-[11px] text-muted-foreground">
-                    Unggah berkas cadangan nontonime yang pernah diunduh
+                    Unggah berkas cadangan Renime yang pernah diunduh
                   </p>
                 </div>
                 <label className="press-soft inline-flex items-center gap-1.5 rounded-xl border border-border bg-card px-3.5 py-2 text-xs font-bold text-foreground hover:bg-accent cursor-pointer shadow-xs shrink-0">
