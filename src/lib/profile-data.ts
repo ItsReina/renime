@@ -191,3 +191,28 @@ export async function toggleWatchlistDb(userId: string, animeId: string, title: 
   });
   return true;
 }
+
+export async function upsertHistory(
+  userId: string,
+  entry: {
+    episodeId: string;
+    animeId: string;
+    animeTitle: string;
+    episodeTitle: string;
+    poster: string | null;
+  },
+) {
+  const supabase = getSupabaseBrowserClient();
+  await supabase.from("history").upsert(
+    {
+      user_id: userId,
+      episode_id: entry.episodeId,
+      anime_id: entry.animeId,
+      anime_title: entry.animeTitle,
+      episode_title: entry.episodeTitle,
+      poster: entry.poster,
+      watched_at: new Date().toISOString(),
+    },
+    { onConflict: "user_id,episode_id" },
+  );
+}
