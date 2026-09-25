@@ -524,8 +524,10 @@ function WatchPage() {
         </div>
       </div>
 
-      <div className="mt-6">
-        <EpisodeComments episodeId={episodeId} animeId={resolvedAnimeId} />
+      <div className="mt-6 lg:mt-8">
+        <div className={cn(isTheater ? "" : "lg:pr-[calc(33.333%+1.5rem)] xl:pr-[calc(25%+1.5rem)]")}>
+          <EpisodeComments episodeId={episodeId} animeId={resolvedAnimeId} />
+        </div>
       </div>
     </div>
   );
