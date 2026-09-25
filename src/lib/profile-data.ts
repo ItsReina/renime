@@ -156,3 +156,38 @@ export async function fetchWatchedAnimeIds(userId: string, animeIds: string[]) {
 
   return new Set((data ?? []).map((d) => d.anime_id));
 }
+
+export async function isInWatchlistDb(userId: string, animeId: string) {
+  const supabase = getSupabaseBrowserClient();
+  const { data } = await supabase
+    .from("watchlist")
+    .select("anime_id")
+    .eq("user_id", userId)
+    .eq("anime_id", animeId)
+    .maybeSingle();
+  return Boolean(data);
+}
+
+export async function toggleWatchlistDb(userId: string, animeId: string, title: string, poster: string | null) {
+  const supabase = getSupabaseBrowserClient();
+  const { data: existing } = await supabase
+    .from("watchlist")
+    .select("anime_id")
+    .eq("user_id", userId)
+    .eq("anime_id", animeId)
+    .maybeSingle();
+
+  if (existing) {
+    await supabase.from("watchlist").delete().eq("user_id", userId).eq("anime_id", animeId);
+    return false;
+  }
+
+  await supabase.from("watchlist").insert({
+    user_id: userId,
+    anime_id: animeId,
+    title,
+    poster,
+    status: "plan",
+  });
+  return true;
+}
