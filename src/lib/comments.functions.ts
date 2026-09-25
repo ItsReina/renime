@@ -27,7 +27,7 @@ export const getEpisodeComments = createServerFn({ method: "GET" })
 
     const { data: comments, error } = await supabase
       .from("episode_comments")
-      .select("*, profiles(display_name, avatar_url)")
+      .select("*")
       .eq("episode_id", data.episodeId)
       .eq("is_deleted", false)
       .order("created_at", { ascending: true });
@@ -35,12 +35,15 @@ export const getEpisodeComments = createServerFn({ method: "GET" })
     if (error) throw new Error(error.message);
     if (!comments || comments.length === 0) return [];
 
+    const userIds = [...new Set(comments.map((c) => c.user_id))];
     const commentIds = comments.map((c) => c.id);
 
-    const { data: likes } = await supabase
-      .from("comment_likes")
-      .select("comment_id, user_id")
-      .in("comment_id", commentIds);
+    const [{ data: profiles }, { data: likes }] = await Promise.all([
+      supabase.from("profiles").select("id, display_name, avatar_url").in("id", userIds),
+      supabase.from("comment_likes").select("comment_id, user_id").in("comment_id", commentIds),
+    ]);
+
+    const profileMap = new Map((profiles ?? []).map((p) => [p.id, p]));
 
     const likeCounts = new Map<string, number>();
     const likedByMe = new Set<string>();
@@ -50,7 +53,7 @@ export const getEpisodeComments = createServerFn({ method: "GET" })
     }
 
     return comments.map((c) => {
-      const profile = (c as unknown as { profiles: { display_name: string | null; avatar_url: string | null } | null }).profiles;
+      const profile = profileMap.get(c.user_id);
       return {
         id: c.id,
         episode_id: c.episode_id,
