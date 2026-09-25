@@ -7,7 +7,8 @@ import { ShareButton } from "@/components/anime/ShareButton";
 import { CreateRoomButton } from "@/components/anime/CreateRoomButton";
 import { ErrorState, LoadingState } from "@/components/anime/StateViews";
 import { animeDetailQuery } from "@/lib/queries";
-import { readHistory, type HistoryItem } from "@/lib/history";
+import { getSupabaseBrowserClient } from "@/lib/supabase-client";
+import { fetchWatchProgress } from "@/lib/profile-data";
 import { cn } from "@/lib/utils";
 
 export const Route = createFileRoute("/anime/$animeId")({
@@ -15,12 +16,12 @@ export const Route = createFileRoute("/anime/$animeId")({
     const name = params.animeId.replace(/-/g, " ");
     return {
       meta: [
-        { title: `${name} — Nontonime` },
+        { title: `${name} — Renime` },
         {
           name: "description",
           content: `Streaming dan unduh anime ${name} subtitle Indonesia. Sinopsis lengkap, jadwal, dan daftar episode.`,
         },
-        { property: "og:title", content: `${name} — Nontonime` },
+        { property: "og:title", content: `${name} — Renime` },
         {
           property: "og:description",
           content: `Streaming anime ${name} subtitle Indonesia.`,
@@ -35,15 +36,24 @@ export function AnimeDetailPage() {
   const { animeId } = Route.useParams();
   const { data: anime, isPending, error, refetch } = useQuery(animeDetailQuery(animeId));
 
-  const [historyItem, setHistoryItem] = useState<HistoryItem | null>(null);
+  const [lastEpisodeId, setLastEpisodeId] = useState<string | null>(null);
   const [synopsisOpen, setSynopsisOpen] = useState(false);
   const [episodeSearch, setEpisodeSearch] = useState("");
   const [viewMode, setViewMode] = useState<"grid" | "list">("grid");
 
   useEffect(() => {
-    const history = readHistory();
-    const found = history.find((h) => h.animeId === animeId);
-    setHistoryItem(found ?? null);
+    let cancelled = false;
+    const supabase = getSupabaseBrowserClient();
+
+    supabase.auth.getUser().then(async ({ data }) => {
+      if (!data.user || cancelled) return;
+      const progress = await fetchWatchProgress(data.user.id, animeId);
+      if (!cancelled) setLastEpisodeId(progress?.episode_id ?? null);
+    });
+
+    return () => {
+      cancelled = true;
+    };
   }, [animeId]);
 
   const episodes = useMemo(() => {
@@ -63,8 +73,8 @@ export function AnimeDetailPage() {
   }, [sortedEpisodes, episodeSearch]);
 
   const firstEpisode = sortedEpisodes[0] ?? null;
-  const continueEpisode = historyItem
-    ? episodes.find((ep) => ep.id === historyItem.episodeId)
+  const continueEpisode = lastEpisodeId
+    ? episodes.find((ep) => ep.id === lastEpisodeId)
     : undefined;
 
   const targetEpisode = continueEpisode ?? firstEpisode;
@@ -342,7 +352,7 @@ export function AnimeDetailPage() {
               viewMode === "grid" ? (
                 <div className="grid grid-cols-[repeat(auto-fill,minmax(56px,1fr))] sm:grid-cols-[repeat(auto-fill,minmax(64px,1fr))] gap-2">
                   {filteredEpisodes.map((ep) => {
-                    const isLastWatched = historyItem?.episodeId === ep.id;
+                    const isLastWatched = lastEpisodeId === ep.id;
                     return (
                       <Link
                         key={ep.id}
@@ -370,7 +380,7 @@ export function AnimeDetailPage() {
               ) : (
                 <div className="space-y-1.5 divide-y divide-border/40">
                   {filteredEpisodes.map((ep) => {
-                    const isLastWatched = historyItem?.episodeId === ep.id;
+                    const isLastWatched = lastEpisodeId === ep.id;
                     return (
                       <Link
                         key={ep.id}
