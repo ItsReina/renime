@@ -1,45 +1,34 @@
-import { createFileRoute, Link } from "@tanstack/react-router";
+import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useEffect, useMemo, useState } from "react";
-import {
-  Clock,
-  Trash2,
-  Play,
-  X,
-  Search,
-  Trophy,
-  Flame,
-  Tv,
-  Hourglass,
-  Sparkles,
-  ArrowRight,
-} from "lucide-react";
-import { clearHistory, readHistory, removeHistory, type HistoryItem } from "@/lib/history";
+import { Clock, Trash2, Play, X, Search, Trophy, Flame, Tv, Hourglass, Loader2 } from "lucide-react";
 import { SectionTitle } from "@/components/anime/StateViews";
+import { getSupabaseBrowserClient } from "@/lib/supabase-client";
+import { fetchProfileStats, removeHistoryItem, clearAllHistory, type DbHistoryItem } from "@/lib/profile-data";
 import { cn } from "@/lib/utils";
 
 export const Route = createFileRoute("/riwayat")({
   head: () => ({
     meta: [
-      { title: "Riwayat Tontonan — Nontonime" },
+      { title: "Riwayat Tontonan — Renime" },
       {
         name: "description",
-        content: "Daftar episode anime yang pernah kamu tonton di perangkat ini.",
+        content: "Daftar episode anime yang pernah kamu tonton.",
       },
-      { property: "og:title", content: "Riwayat Tontonan — Nontonime" },
+      { property: "og:title", content: "Riwayat Tontonan — Renime" },
       {
         property: "og:description",
-        content: "Daftar episode anime yang pernah kamu tonton di perangkat ini.",
+        content: "Daftar episode anime yang pernah kamu tonton.",
       },
     ],
   }),
   component: HistoryPage,
 });
 
-function formatTime(value: number) {
-  return new Intl.DateTimeFormat("id-ID", { timeStyle: "short" }).format(value);
+function formatTime(value: string) {
+  return new Intl.DateTimeFormat("id-ID", { timeStyle: "short" }).format(new Date(value));
 }
 
-function dayLabel(value: number) {
+function dayLabel(value: string) {
   const date = new Date(value);
   const today = new Date();
   const diffDays = Math.floor(
@@ -53,16 +42,11 @@ function dayLabel(value: number) {
 
 function getOtakuRank(episodesCount: number) {
   if (episodesCount >= 50) {
-    return {
-      title: "Sultan Marathon 👑",
-      level: "Legenda",
-      progress: 100,
-      next: "Puncak Pencapaian!",
-    };
+    return { title: "Sultan Marathon", level: "Legenda", progress: 100, next: "Puncak Pencapaian!" };
   }
   if (episodesCount >= 20) {
     return {
-      title: "Binge Watcher Sejati 🌟",
+      title: "Binge Watcher Sejati",
       level: "Mahir",
       progress: Math.min(100, Math.round(((episodesCount - 20) / 30) * 100)),
       next: `${50 - episodesCount} episode lagi ke Sultan Marathon`,
@@ -70,14 +54,14 @@ function getOtakuRank(episodesCount: number) {
   }
   if (episodesCount >= 5) {
     return {
-      title: "Penggemar Anime ⚡",
+      title: "Penggemar Anime",
       level: "Menengah",
       progress: Math.min(100, Math.round(((episodesCount - 5) / 15) * 100)),
       next: `${20 - episodesCount} episode lagi ke Binge Watcher`,
     };
   }
   return {
-    title: "Penonton Santai 🍿",
+    title: "Penonton Santai",
     level: "Pemula",
     progress: Math.min(100, Math.round((episodesCount / 5) * 100)),
     next: `${5 - episodesCount} episode lagi ke Penggemar Anime`,
@@ -85,31 +69,40 @@ function getOtakuRank(episodesCount: number) {
 }
 
 function HistoryPage() {
-  const [items, setItems] = useState<HistoryItem[]>([]);
+  const navigate = useNavigate();
+  const [userId, setUserId] = useState<string | null>(null);
+  const [items, setItems] = useState<DbHistoryItem[]>([]);
+  const [isLoading, setIsLoading] = useState(true);
   const [searchFilter, setSearchFilter] = useState("");
 
   useEffect(() => {
-    const sync = () => setItems(readHistory());
-    sync();
-    window.addEventListener("history-updated", sync);
-    return () => window.removeEventListener("history-updated", sync);
-  }, []);
+    const supabase = getSupabaseBrowserClient();
+    supabase.auth.getUser().then(async ({ data }) => {
+      if (!data.user) {
+        navigate({ to: "/" });
+        return;
+      }
+      setUserId(data.user.id);
+      const stats = await fetchProfileStats(data.user.id);
+      setItems(stats.history);
+      setIsLoading(false);
+    });
+  }, [navigate]);
 
-  // Filter items by search
   const filteredItems = useMemo(() => {
     if (!searchFilter.trim()) return items;
     const q = searchFilter.toLowerCase().trim();
     return items.filter(
       (item) =>
-        item.animeTitle.toLowerCase().includes(q) || item.episodeTitle.toLowerCase().includes(q),
+        item.anime_title.toLowerCase().includes(q) ||
+        (item.episode_title ?? "").toLowerCase().includes(q),
     );
   }, [items, searchFilter]);
 
-  // Group by day label
   const groups = useMemo(() => {
-    const map = new Map<string, HistoryItem[]>();
+    const map = new Map<string, DbHistoryItem[]>();
     for (const item of filteredItems) {
-      const label = dayLabel(item.watchedAt);
+      const label = dayLabel(item.watched_at);
       const list = map.get(label) ?? [];
       list.push(item);
       map.set(label, list);
@@ -117,13 +110,12 @@ function HistoryPage() {
     return Array.from(map.entries());
   }, [filteredItems]);
 
-  // Watch Statistics
   const stats = useMemo(() => {
     const totalEpisodes = items.length;
-    const totalMinutes = totalEpisodes * 23; // ~23 mins average per episode
+    const totalMinutes = totalEpisodes * 23;
     const hours = Math.floor(totalMinutes / 60);
     const minutes = totalMinutes % 60;
-    const uniqueAnimes = new Set(items.map((i) => i.animeId || i.animeTitle)).size;
+    const uniqueAnimes = new Set(items.map((i) => i.anime_id || i.anime_title)).size;
     const rank = getOtakuRank(totalEpisodes);
 
     return {
@@ -134,21 +126,39 @@ function HistoryPage() {
     };
   }, [items]);
 
+  const handleClearAll = async () => {
+    if (!userId) return;
+    setItems([]);
+    await clearAllHistory(userId);
+  };
+
+  const handleRemove = async (episodeId: string) => {
+    if (!userId) return;
+    setItems((prev) => prev.filter((i) => i.episode_id !== episodeId));
+    await removeHistoryItem(userId, episodeId);
+  };
+
+  if (isLoading) {
+    return (
+      <div className="flex min-h-[60vh] items-center justify-center">
+        <Loader2 className="h-6 w-6 animate-spin text-primary" />
+      </div>
+    );
+  }
+
   return (
-    <div className="mx-auto max-w-4xl space-y-6 px-4 py-8">
-      {/* Page Title & Clear History */}
+    <div className="mx-auto max-w-4xl space-y-6 px-4 py-6 sm:py-8">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <SectionTitle title="Riwayat Tontonan" icon="fa-solid fa-clock-rotate-left" />
           <p className="text-xs text-muted-foreground mt-1">
-            Riwayat disimpan secara lokal di browser kamu agar kamu bisa melanjutkan menonton kapan
-            saja.
+            Riwayat tersimpan di akunmu agar kamu bisa melanjutkan menonton kapan saja, di perangkat mana saja.
           </p>
         </div>
         {items.length > 0 ? (
           <button
-            onClick={() => clearHistory()}
-            className="press-soft inline-flex items-center gap-1.5 rounded-full border border-destructive/30 bg-destructive/10 px-3.5 py-1.5 text-xs font-bold text-destructive hover:bg-destructive/20 transition-colors"
+            onClick={handleClearAll}
+            className="press-soft inline-flex items-center gap-1.5 rounded-full border border-red-500/30 bg-red-500/10 px-3.5 py-1.5 text-xs font-bold text-red-500 hover:bg-red-500/20 transition-colors cursor-pointer"
           >
             <Trash2 className="h-3.5 w-3.5" />
             Hapus Semua Riwayat
@@ -156,15 +166,12 @@ function HistoryPage() {
         ) : null}
       </div>
 
-      {/* Watch Statistics Card */}
       {items.length > 0 ? (
         <div className="rounded-2xl border border-border/80 bg-card p-4 sm:p-5 shadow-xs space-y-4">
           <div className="flex items-center justify-between border-b border-border/60 pb-3">
             <div className="flex items-center gap-2">
               <Trophy className="h-4 w-4 text-amber-500" />
-              <h3 className="text-xs sm:text-sm font-bold text-foreground">
-                Statistik & Pencapaian Menonton
-              </h3>
+              <h3 className="text-xs sm:text-sm font-bold text-foreground">Statistik & Pencapaian Menonton</h3>
             </div>
             <span className="rounded-full bg-primary/10 px-2.5 py-0.5 text-[11px] font-bold text-primary">
               {stats.rank.title}
@@ -203,7 +210,6 @@ function HistoryPage() {
             </div>
           </div>
 
-          {/* Progress Bar towards next rank */}
           <div className="space-y-1.5 pt-1">
             <div className="flex items-center justify-between text-[11px] text-muted-foreground">
               <span>Progres Peringkat: {stats.rank.level}</span>
@@ -219,7 +225,6 @@ function HistoryPage() {
         </div>
       ) : null}
 
-      {/* Filter search in history */}
       {items.length > 0 ? (
         <div className="relative">
           <Search className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground" />
@@ -234,7 +239,7 @@ function HistoryPage() {
             <button
               type="button"
               onClick={() => setSearchFilter("")}
-              className="absolute right-2.5 top-1/2 -translate-y-1/2 p-0.5 text-muted-foreground hover:text-foreground"
+              className="absolute right-2.5 top-1/2 -translate-y-1/2 p-0.5 text-muted-foreground hover:text-foreground cursor-pointer"
             >
               <X className="h-3 w-3" />
             </button>
@@ -242,18 +247,15 @@ function HistoryPage() {
         </div>
       ) : null}
 
-      {/* Main List */}
       {items.length === 0 ? (
         <div className="rounded-3xl border border-border/80 bg-card/60 px-6 py-16 text-center space-y-3 backdrop-blur-xs">
           <div className="flex h-12 w-12 mx-auto items-center justify-center rounded-2xl bg-primary/10 text-primary">
             <Clock className="h-6 w-6" />
           </div>
-          <h3 className="font-display text-base font-bold text-foreground">
-            Belum ada riwayat tontonan
-          </h3>
+          <h3 className="font-display text-base font-bold text-foreground">Belum ada riwayat tontonan</h3>
           <p className="text-xs text-muted-foreground max-w-md mx-auto leading-relaxed">
-            Episode yang kamu tonton akan otomatis tercatat di sini sehingga kamu tidak akan lupa
-            episode terakhir.
+            Episode yang kamu tonton akan otomatis tercatat di sini sehingga kamu tidak akan lupa episode
+            terakhir.
           </p>
           <div className="pt-2">
             <Link
@@ -273,7 +275,7 @@ function HistoryPage() {
           <button
             type="button"
             onClick={() => setSearchFilter("")}
-            className="text-xs font-bold text-primary hover:underline"
+            className="text-xs font-bold text-primary hover:underline cursor-pointer"
           >
             Tampilkan Semua Riwayat
           </button>
@@ -288,19 +290,19 @@ function HistoryPage() {
               <ul className="divide-y divide-border/60 overflow-hidden rounded-2xl border border-border/80 bg-card shadow-xs">
                 {group.map((item) => (
                   <li
-                    key={`${item.episodeId}-${item.watchedAt}`}
+                    key={item.episode_id}
                     className="group flex items-center justify-between gap-3 p-3 transition-colors hover:bg-secondary/40"
                   >
                     <Link
                       to="/watch/$episodeId"
-                      params={{ episodeId: item.episodeId }}
-                      search={{ a: item.animeId }}
+                      params={{ episodeId: item.episode_id }}
+                      search={{ a: item.anime_id }}
                       className="flex min-w-0 flex-1 items-center gap-3"
                     >
                       {item.poster ? (
                         <img
                           src={item.poster}
-                          alt={item.animeTitle}
+                          alt={item.anime_title}
                           className="h-14 w-10 rounded-lg object-cover bg-muted shrink-0 shadow-xs"
                           loading="lazy"
                         />
@@ -311,13 +313,13 @@ function HistoryPage() {
                       )}
                       <div className="min-w-0 flex-1">
                         <h4 className="line-clamp-1 text-xs sm:text-sm font-bold text-foreground group-hover:text-primary transition-colors">
-                          {item.animeTitle}
+                          {item.anime_title}
                         </h4>
                         <p className="line-clamp-1 text-xs text-muted-foreground mt-0.5">
-                          {item.episodeTitle}
+                          {item.episode_title}
                         </p>
                         <span className="mt-1 inline-block text-[10px] text-muted-foreground/70 font-mono">
-                          {formatTime(item.watchedAt)}
+                          {formatTime(item.watched_at)}
                         </span>
                       </div>
                     </Link>
@@ -325,8 +327,8 @@ function HistoryPage() {
                     <div className="flex items-center gap-1.5 shrink-0">
                       <Link
                         to="/watch/$episodeId"
-                        params={{ episodeId: item.episodeId }}
-                        search={{ a: item.animeId }}
+                        params={{ episodeId: item.episode_id }}
+                        search={{ a: item.anime_id }}
                         aria-label="Lanjutkan menonton"
                         className="press-soft inline-flex items-center gap-1.5 rounded-xl bg-primary/10 px-3 py-1.5 text-xs font-semibold text-primary hover:bg-primary hover:text-primary-foreground transition-all"
                       >
@@ -335,10 +337,10 @@ function HistoryPage() {
                       </Link>
 
                       <button
-                        onClick={() => removeHistory(item.episodeId)}
+                        onClick={() => handleRemove(item.episode_id)}
                         aria-label="Hapus dari riwayat"
                         title="Hapus dari riwayat"
-                        className="press-soft flex h-8 w-8 items-center justify-center rounded-xl text-muted-foreground hover:bg-destructive/20 hover:text-destructive transition-colors"
+                        className="press-soft flex h-8 w-8 items-center justify-center rounded-xl text-muted-foreground hover:bg-red-500/20 hover:text-red-500 transition-colors cursor-pointer"
                       >
                         <X className="h-3.5 w-3.5" />
                       </button>
