@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { VideoPlayer } from "@/components/anime/VideoPlayer";
 import { ShareButton } from "@/components/anime/ShareButton";
 import { WatchEnhancements } from "@/components/anime/WatchEnhancements";
+import { EpisodeComments } from "@/components/anime/EpisodeComments";
 import { ErrorState, LoadingState } from "@/components/anime/StateViews";
 import { animeDetailQuery, streamQuery } from "@/lib/queries";
 import { fetchResolveServer } from "@/lib/anime.functions";
@@ -521,6 +522,10 @@ function WatchPage() {
             </div>
           </div>
         </div>
+      </div>
+
+      <div className="mt-6">
+        <EpisodeComments episodeId={episodeId} animeId={resolvedAnimeId} />
       </div>
     </div>
   );
