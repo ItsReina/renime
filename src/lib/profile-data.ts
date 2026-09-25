@@ -67,3 +67,66 @@ export async function updateProfile(userId: string, updates: { display_name?: st
   const { error } = await supabase.from("profiles").update(updates).eq("id", userId);
   if (error) throw new Error(error.message);
 }
+
+export async function updateWatchlistStatus(userId: string, animeId: string, status: "watching" | "plan" | "completed") {
+  const supabase = getSupabaseBrowserClient();
+  await supabase.from("watchlist").update({ status }).eq("user_id", userId).eq("anime_id", animeId);
+}
+
+export async function removeHistoryItem(userId: string, episodeId: string) {
+  const supabase = getSupabaseBrowserClient();
+  await supabase.from("history").delete().eq("user_id", userId).eq("episode_id", episodeId);
+}
+
+export async function clearAllHistory(userId: string) {
+  const supabase = getSupabaseBrowserClient();
+  await supabase.from("history").delete().eq("user_id", userId);
+}
+
+export function exportWatchlistJson(items: DbWatchlistItem[]) {
+  return JSON.stringify(
+    {
+      exportedAt: new Date().toISOString(),
+      source: "renime",
+      items: items.map((i) => ({
+        animeId: i.anime_id,
+        title: i.title,
+        poster: i.poster,
+        status: i.status,
+      })),
+    },
+    null,
+    2,
+  );
+}
+
+export async function importWatchlistJson(userId: string, text: string): Promise<{ count: number; error?: string }> {
+  try {
+    const parsed = JSON.parse(text);
+    const items = Array.isArray(parsed?.items) ? parsed.items : Array.isArray(parsed) ? parsed : null;
+    if (!items) return { count: 0, error: "Format berkas tidak valid" };
+
+    const supabase = getSupabaseBrowserClient();
+    const rows = items
+      .filter((i: { animeId?: string; title?: string }) => i.animeId && i.title)
+      .map((i: { animeId: string; title: string; poster?: string | null; status?: string }) => ({
+        user_id: userId,
+        anime_id: i.animeId,
+        title: i.title,
+        poster: i.poster ?? null,
+        status: (["watching", "plan", "completed"].includes(i.status ?? "") ? i.status : "plan") as
+          | "watching"
+          | "plan"
+          | "completed",
+      }));
+
+    if (rows.length === 0) return { count: 0, error: "Tidak ada data anime yang valid di berkas ini" };
+
+    const { error } = await supabase.from("watchlist").upsert(rows, { onConflict: "user_id,anime_id" });
+    if (error) return { count: 0, error: error.message };
+
+    return { count: rows.length };
+  } catch {
+    return { count: 0, error: "Berkas JSON tidak dapat dibaca" };
+  }
+}
