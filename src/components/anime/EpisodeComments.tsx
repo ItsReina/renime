@@ -177,15 +177,23 @@ function CommentItem({
 export function EpisodeComments({ episodeId, animeId }: { episodeId: string; animeId: string }) {
   const [comments, setComments] = useState<CommentRow[]>([]);
   const [isLoading, setIsLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [currentUser, setCurrentUser] = useState<CurrentUser | null>(null);
   const [newComment, setNewComment] = useState("");
   const [replyTarget, setReplyTarget] = useState<CommentRow | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   const loadComments = async () => {
-    const data = await getEpisodeComments({ data: { episodeId } });
-    setComments(data);
-    setIsLoading(false);
+    setIsLoading(true);
+    setLoadError(null);
+    try {
+      const data = await getEpisodeComments({ data: { episodeId } });
+      setComments(data);
+    } catch (err) {
+      setLoadError(err instanceof Error ? err.message : "Gagal memuat komentar");
+    } finally {
+      setIsLoading(false);
+    }
   };
 
   useEffect(() => {
@@ -305,6 +313,17 @@ export function EpisodeComments({ episodeId, animeId }: { episodeId: string; ani
       {isLoading ? (
         <div className="flex justify-center py-6">
           <Loader2 className="h-5 w-5 animate-spin text-primary" />
+        </div>
+      ) : loadError ? (
+        <div className="flex flex-col items-center gap-2 py-6 text-center">
+          <p className="text-xs text-muted-foreground">{loadError}</p>
+          <button
+            type="button"
+            onClick={loadComments}
+            className="rounded-lg bg-primary px-3.5 py-1.5 text-[11px] font-bold text-primary-foreground cursor-pointer"
+          >
+            Coba Lagi
+          </button>
         </div>
       ) : topLevel.length === 0 ? (
         <p className="py-6 text-center text-xs text-muted-foreground">
