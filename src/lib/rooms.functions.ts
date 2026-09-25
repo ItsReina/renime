@@ -75,11 +75,13 @@ export const joinRoom = createServerFn({ method: "POST" })
       throw new Error("Harus masuk untuk bergabung ke room nobar");
     }
 
+    // Use the find_room_by_code RPC (SECURITY DEFINER) instead of a plain
+    // `.from("rooms").select()`. A private room isn't visible to a non-member
+    // under RLS, so a first-time joiner's direct select would always return
+    // null even for a valid, active room. The RPC only matches on an exact
+    // code, so it can't be used to enumerate or list other rooms.
     const { data: room, error: roomError } = await supabase
-      .from("rooms")
-      .select("*")
-      .eq("code", data.code.trim().toUpperCase())
-      .eq("is_active", true)
+      .rpc("find_room_by_code", { target_code: data.code.trim().toUpperCase() })
       .maybeSingle();
 
     if (roomError) throw new Error(roomError.message);
@@ -96,14 +98,13 @@ export const joinRoom = createServerFn({ method: "POST" })
       throw new Error("Kamu tidak dapat bergabung ke room ini");
     }
 
-    const { data: memberCount } = await supabase
+    const { count: currentCount } = await supabase
       .from("room_members")
       .select("id", { count: "exact", head: true })
       .eq("room_id", room.id)
       .is("left_at", null);
 
-    const currentCount = (memberCount as unknown as { length: number } | null)?.length ?? 0;
-    if (currentCount >= room.max_members) {
+    if ((currentCount ?? 0) >= room.max_members) {
       throw new Error("Room sudah penuh");
     }
 
