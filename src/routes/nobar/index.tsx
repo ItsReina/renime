@@ -246,7 +246,7 @@ function NobarIndexPage() {
             <input
               type="text"
               value={joinCode}
-              onChange={(e) => setJoinCode(e.target.value.toUpperCase())}
+              onChange={(e) => setJoinCode(e.target.value.toUpperCase().replace(/[IO]/g, ""))}
               placeholder="Masukkan kode room"
               maxLength={6}
               className="h-10 w-full rounded-lg border border-border/80 bg-secondary/40 px-3 text-sm font-mono tracking-widest text-foreground placeholder:font-sans placeholder:tracking-normal placeholder:text-muted-foreground focus:border-primary/60 focus:outline-hidden"
