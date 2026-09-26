@@ -405,22 +405,28 @@ function RoomPage() {
               src={currentStreamUrl}
               overlay={
                 <>
-                  {/* Toggle button for the overlay chat, pinned to the video's edge */}
-                  <button
-                    type="button"
-                    onClick={() => setShowOverlayChat((v) => !v)}
-                    className={cn(
-                      "absolute top-2.5 z-20 flex h-8 w-8 items-center justify-center rounded-full border border-white/10 bg-black/50 text-white shadow-md backdrop-blur-md transition-all duration-200 hover:scale-105 hover:bg-black/70 active:scale-95 cursor-pointer sm:top-3 sm:h-9 sm:w-9",
-                      showOverlayChat ? "right-[13rem] sm:right-[15.5rem]" : "right-2.5 sm:right-3",
-                    )}
-                    aria-label={showOverlayChat ? "Tutup obrolan" : "Buka obrolan"}
-                  >
-                    {showOverlayChat ? (
-                      <ChevronRight className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
-                    ) : (
-                      <MessageCircle className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
-                    )}
-                  </button>
+                  {/* Toggle button for the overlay chat, pinned to the
+                      video's edge. Only shown OUTSIDE fullscreen -- in
+                      fullscreen the chat toggle lives below the video
+                      instead (see the stacked chat panel), so this button
+                      is hidden there to avoid showing two chat toggles. */}
+                  {!isCustomFullscreen ? (
+                    <button
+                      type="button"
+                      onClick={() => setShowOverlayChat((v) => !v)}
+                      className={cn(
+                        "absolute top-2.5 z-20 flex h-8 w-8 items-center justify-center rounded-full border border-white/10 bg-black/50 text-white shadow-md backdrop-blur-md transition-all duration-200 hover:scale-105 hover:bg-black/70 active:scale-95 cursor-pointer sm:top-3 sm:h-9 sm:w-9",
+                        showOverlayChat ? "right-[13rem] sm:right-[15.5rem]" : "right-2.5 sm:right-3",
+                      )}
+                      aria-label={showOverlayChat ? "Tutup obrolan" : "Buka obrolan"}
+                    >
+                      {showOverlayChat ? (
+                        <ChevronRight className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
+                      ) : (
+                        <MessageCircle className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
+                      )}
+                    </button>
+                  ) : null}
 
                   {/* Custom fullscreen toggle -- expands the stageRef wrapper
                       (video + overlay chat) via CSS, NOT the browser's native
