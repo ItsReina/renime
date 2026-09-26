@@ -128,13 +128,18 @@ function RoomPage() {
     enabled: Boolean(room?.anime_id) && showEpisodePanel,
   });
 
-  // When the active episode changes (own selection or host's broadcasted
-  // change), reload the stream for it.
+  // Clear the old stream URL immediately when the active episode changes,
+  // so the player shows a loading state instead of silently continuing to
+  // play the previous episode while the new one's stream is being fetched.
+  useEffect(() => {
+    setCurrentStreamUrl(null);
+  }, [activeEpisodeId]);
+
   useEffect(() => {
     if (stream.data?.defaultStreamingUrl) {
       setCurrentStreamUrl(stream.data.defaultStreamingUrl);
     }
-  }, [stream.data?.defaultStreamingUrl, activeEpisodeId]);
+  }, [stream.data?.defaultStreamingUrl]);
 
   const qualityGroups = useMemo(() => stream.data?.servers?.qualities ?? [], [stream.data]);
 
@@ -162,12 +167,25 @@ function RoomPage() {
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [isCustomFullscreen]);
 
+  const [episodeChangeError, setEpisodeChangeError] = useState<string | null>(null);
+  const [isChangingEpisode, setIsChangingEpisode] = useState(false);
+
   const handleSelectEpisode = async (episodeId: string, episodeTitle?: string) => {
-    if (!room || !isHost || episodeId === activeEpisodeId) return;
-    setShowEpisodePanel(false);
-    await changeRoomEpisode({
-      data: { roomId: room.id, episodeId, episodeTitle: episodeTitle ?? undefined },
-    });
+    if (!room || !isHost || episodeId === activeEpisodeId || isChangingEpisode) return;
+    setEpisodeChangeError(null);
+    setIsChangingEpisode(true);
+    try {
+      await changeRoomEpisode({
+        data: { roomId: room.id, episodeId, episodeTitle: episodeTitle ?? undefined },
+      });
+      // Only close the panel once the update actually succeeded -- closing
+      // it beforehand hid failures and made it look like nothing happened.
+      setShowEpisodePanel(false);
+    } catch (err) {
+      setEpisodeChangeError(err instanceof Error ? err.message : "Gagal mengganti episode");
+    } finally {
+      setIsChangingEpisode(false);
+    }
   };
 
   // Apply host's play/pause/seek signal to a directly-controllable
@@ -356,7 +374,7 @@ function RoomPage() {
             )}
           >
             <div className={cn(isCustomFullscreen && "w-full max-w-6xl")}>
-          {stream.isPending ? (
+          {stream.isPending || (!currentStreamUrl && !stream.error) ? (
             <div className="flex aspect-video w-full flex-col items-center justify-center gap-3 rounded-2xl border border-border/80 bg-black text-sm text-muted-foreground">
               <div className="h-8 w-8 animate-spin rounded-full border-2 border-primary border-t-transparent" />
               <span>Menyiapkan pemutar video...</span>
@@ -502,6 +520,14 @@ function RoomPage() {
               <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
                 Pilih Episode (akan berganti untuk semua orang di room)
               </p>
+              {episodeChangeError ? (
+                <p className="mb-2 rounded-lg border border-red-500/30 bg-red-500/10 px-2.5 py-1.5 text-[11px] text-red-500">
+                  {episodeChangeError}
+                </p>
+              ) : null}
+              {isChangingEpisode ? (
+                <p className="mb-2 text-[11px] text-muted-foreground">Mengganti episode...</p>
+              ) : null}
               {animeDetail.isPending ? (
                 <p className="text-xs text-muted-foreground">Memuat daftar episode...</p>
               ) : animeDetail.error ? (
