@@ -304,6 +304,61 @@ export const kickRoomMember = createServerFn({ method: "POST" })
     return { success: true };
   });
 
+export const changeRoomEpisode = createServerFn({ method: "POST" })
+  .validator(
+    (input: {
+      roomId: string;
+      episodeId: string;
+      episodeTitle?: string;
+      poster?: string | null;
+    }) => input,
+  )
+  .handler(async ({ data }) => {
+    const supabase = getSupabaseServerClient();
+    const {
+      data: { user },
+    } = await supabase.auth.getUser();
+
+    if (!user) throw new Error("Harus masuk");
+
+    const { data: member } = await supabase
+      .from("room_members")
+      .select("role")
+      .eq("room_id", data.roomId)
+      .eq("user_id", user.id)
+      .single();
+
+    if (!member || (member.role !== "host" && member.role !== "co_host")) {
+      throw new Error("Hanya host yang dapat mengganti episode");
+    }
+
+    // Changing the episode resets playback so everyone starts the new
+    // episode from 0 instead of inheriting the old episode's timestamp.
+    const { error } = await supabase
+      .from("rooms")
+      .update({
+        episode_id: data.episodeId,
+        episode_title: data.episodeTitle ?? null,
+        poster: data.poster ?? null,
+        is_playing: false,
+        playback_seconds: 0,
+        last_action: "change_episode",
+        last_synced_at: new Date().toISOString(),
+      })
+      .eq("id", data.roomId);
+
+    if (error) throw new Error(error.message);
+
+    await supabase.from("room_events").insert({
+      room_id: data.roomId,
+      user_id: user.id,
+      kind: "change_episode",
+      payload: { episodeId: data.episodeId },
+    });
+
+    return { success: true };
+  });
+
 export const endRoom = createServerFn({ method: "POST" })
   .validator((input: { roomId: string }) => input)
   .handler(async ({ data }) => {
