@@ -16,6 +16,7 @@ export interface RoomReactionEvent {
   user_id: string;
   emoji: string;
   authorName?: string;
+  createdAtMs: number;
 }
 
 export interface RoomState {
@@ -147,6 +148,11 @@ export function useRoomRealtime(
       .on("broadcast", { event: "reaction" }, (payload) => {
         const reaction = payload.payload as RoomReactionEvent;
         setReactions((prev) => [...prev.slice(-20), reaction]);
+        // Auto-expire each reaction after a few seconds so the floating
+        // animation list doesn't grow forever.
+        setTimeout(() => {
+          setReactions((prev) => prev.filter((r) => r.id !== reaction.id));
+        }, 4000);
       })
       .on("presence", { event: "sync" }, () => {
         const state = channel.presenceState<{
@@ -184,24 +190,33 @@ export function useRoomRealtime(
     };
   }, [roomId, currentUser?.id]);
 
+  const [isReady, setIsReady] = useState(false);
+
   const broadcastReaction = (emoji: string) => {
     if (!channelRef.current || !currentUser) return;
     channelRef.current.send({
       type: "broadcast",
       event: "reaction",
-      payload: { id: crypto.randomUUID(), user_id: currentUser.id, emoji, authorName: currentUser.displayName },
+      payload: {
+        id: crypto.randomUUID(),
+        user_id: currentUser.id,
+        emoji,
+        authorName: currentUser.displayName,
+        createdAtMs: Date.now(),
+      },
     });
   };
 
-  const setReady = (isReady: boolean) => {
+  const setReady = (ready: boolean) => {
     if (!channelRef.current || !currentUser) return;
+    setIsReady(ready);
     channelRef.current.track({
       displayName: currentUser.displayName,
       avatarUrl: currentUser.avatarUrl,
-      isReady,
+      isReady: ready,
       online_at: new Date().toISOString(),
     });
   };
 
-  return { messages, reactions, roomState, presence, profiles, broadcastReaction, setReady };
+  return { messages, reactions, roomState, presence, profiles, broadcastReaction, setReady, isReady };
 }
