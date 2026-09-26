@@ -25,6 +25,8 @@ export interface RoomState {
   playback_seconds: number;
   last_action: string;
   last_synced_at: string;
+  episode_id: string;
+  episode_title: string | null;
 }
 
 export interface RoomMemberPresence {
@@ -116,7 +118,7 @@ export function useRoomRealtime(
 
     supabase
       .from("rooms")
-      .select("id, is_playing, playback_seconds, last_action, last_synced_at")
+      .select("id, is_playing, playback_seconds, last_action, last_synced_at, episode_id, episode_title")
       .eq("id", roomId)
       .single()
       .then(({ data }) => {
