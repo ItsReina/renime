@@ -108,18 +108,44 @@ export const joinRoom = createServerFn({ method: "POST" })
       throw new Error("Room sudah penuh");
     }
 
-    const { error: joinError } = await supabase.from("room_members").upsert(
-      {
+    // IMPORTANT: this handler runs every time the room page is opened --
+    // including by the HOST themselves (the room page unconditionally
+    // calls joinRoom on load). A plain upsert() here previously always
+    // sent role: "guest", which on conflict OVERWRITES the existing row --
+    // silently downgrading the host (or a promoted co_host) back to guest
+    // every time they revisited their own room. That's why a genuine host
+    // could later get "Hanya host yang dapat mengganti episode": their
+    // role in the database had actually been clobbered to "guest" by this
+    // very function.
+    //
+    // Fix: check for an existing membership row first. If one exists,
+    // never touch its role -- only refresh online status. Only a
+    // brand-new membership gets role: "guest".
+    const { data: existingMember, error: existingMemberError } = await supabase
+      .from("room_members")
+      .select("id, role")
+      .eq("room_id", room.id)
+      .eq("user_id", user.id)
+      .maybeSingle();
+
+    if (existingMemberError) throw new Error(existingMemberError.message);
+
+    if (existingMember) {
+      const { error: refreshError } = await supabase
+        .from("room_members")
+        .update({ is_online: true, left_at: null })
+        .eq("id", existingMember.id);
+      if (refreshError) throw new Error(refreshError.message);
+    } else {
+      const { error: insertError } = await supabase.from("room_members").insert({
         room_id: room.id,
         user_id: user.id,
         role: "guest",
         is_online: true,
         left_at: null,
-      },
-      { onConflict: "room_id,user_id" },
-    );
-
-    if (joinError) throw new Error(joinError.message);
+      });
+      if (insertError) throw new Error(insertError.message);
+    }
 
     return room;
   });
