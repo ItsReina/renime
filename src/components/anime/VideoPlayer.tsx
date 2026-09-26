@@ -1,4 +1,5 @@
 import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import videojs from "video.js";
 import type Player from "video.js/dist/types/player";
 import "video.js/dist/video-js.css";
@@ -17,45 +18,61 @@ export interface VideoPlayerHandle {
   getCurrentTime: () => number | null;
 }
 
-const NativePlayer = forwardRef<VideoPlayerHandle, { src: string }>(({ src }, ref) => {
-  const containerRef = useRef<HTMLDivElement | null>(null);
-  const playerRef = useRef<Player | null>(null);
+const NativePlayer = forwardRef<VideoPlayerHandle, { src: string; overlay?: React.ReactNode }>(
+  ({ src, overlay }, ref) => {
+    const containerRef = useRef<HTMLDivElement | null>(null);
+    const playerRef = useRef<Player | null>(null);
+    // The DOM node video.js actually puts into fullscreen (player.el()).
+    // Portal the overlay into it so the overlay stays visible in fullscreen
+    // instead of disappearing (fullscreen only shows that one element's subtree).
+    const [fullscreenTarget, setFullscreenTarget] = useState<HTMLElement | null>(null);
 
-  useEffect(() => {
-    if (!containerRef.current) return;
-    const element = document.createElement("video-js");
-    element.classList.add("vjs-big-play-centered", "h-full", "w-full");
-    containerRef.current.appendChild(element);
+    useEffect(() => {
+      if (!containerRef.current) return;
+      const element = document.createElement("video-js");
+      element.classList.add("vjs-big-play-centered", "h-full", "w-full");
+      containerRef.current.appendChild(element);
 
-    const player = videojs(element, {
-      controls: true,
-      fluid: false,
-      preload: "auto",
-      playsinline: true,
-      sources: [{ src, type: src.includes(".m3u8") ? "application/x-mpegURL" : "video/mp4" }],
-    });
-    playerRef.current = player;
+      const player = videojs(element, {
+        controls: true,
+        fluid: false,
+        preload: "auto",
+        playsinline: true,
+        sources: [{ src, type: src.includes(".m3u8") ? "application/x-mpegURL" : "video/mp4" }],
+      });
+      playerRef.current = player;
+      setFullscreenTarget(player.el() as HTMLElement);
 
-    return () => {
-      player.dispose();
-      playerRef.current = null;
-    };
-  }, [src]);
+      return () => {
+        player.dispose();
+        playerRef.current = null;
+        setFullscreenTarget(null);
+      };
+    }, [src]);
 
-  useImperativeHandle(
-    ref,
-    () => ({
-      canControl: true,
-      play: () => playerRef.current?.play(),
-      pause: () => playerRef.current?.pause(),
-      seekTo: (seconds: number) => playerRef.current?.currentTime(seconds),
-      getCurrentTime: () => playerRef.current?.currentTime() ?? null,
-    }),
-    [],
-  );
+    useImperativeHandle(
+      ref,
+      () => ({
+        canControl: true,
+        play: () => playerRef.current?.play(),
+        pause: () => playerRef.current?.pause(),
+        seekTo: (seconds: number) => playerRef.current?.currentTime(seconds),
+        getCurrentTime: () => playerRef.current?.currentTime() ?? null,
+      }),
+      [],
+    );
 
-  return <div ref={containerRef} className="h-full w-full" data-vjs-player />;
-});
+    return (
+      <>
+        <div ref={containerRef} className="h-full w-full" data-vjs-player />
+        {/* Portal the overlay chat into video.js's own root element -- that's
+            the exact node the Fullscreen API expands, so anything rendered
+            as its child (via this portal) stays visible in fullscreen too. */}
+        {fullscreenTarget && overlay ? createPortal(overlay, fullscreenTarget) : null}
+      </>
+    );
+  },
+);
 NativePlayer.displayName = "NativePlayer";
 
 export const VideoPlayer = forwardRef<
@@ -96,7 +113,7 @@ export const VideoPlayer = forwardRef<
             <span>Menyiapkan pemutar video...</span>
           </div>
         ) : isDirectSource(src) ? (
-          <NativePlayer ref={nativeRef} src={src} />
+          <NativePlayer ref={nativeRef} src={src} overlay={overlay} />
         ) : hasError ? (
           <div className="flex h-full w-full flex-col items-center justify-center gap-3 p-6 text-center text-muted-foreground">
             <AlertTriangle className="h-10 w-10 text-amber-500" />
@@ -125,7 +142,11 @@ export const VideoPlayer = forwardRef<
             onError={() => setHasError(true)}
           />
         )}
-        {overlay}
+        {/* For video.js sources the overlay is portaled inside NativePlayer
+            itself (see above) so it survives fullscreen. For every other
+            state (loading/error/iframe) there's no video.js fullscreen
+            element to portal into, so render it here as a normal sibling. */}
+        {!(src && isDirectSource(src)) ? overlay : null}
       </div>
 
       {src ? (
