@@ -329,10 +329,11 @@ export function SiteHeader() {
             <button
               type="button"
               onClick={() => setShowFilterPanel(true)}
+              aria-label="Buka filter anime"
               title="Panel Filter Kategori Genre, Tahun, & Status"
-              className="hidden sm:inline-flex h-9 items-center gap-1.5 rounded-lg border border-border/80 bg-secondary/40 px-2.5 text-xs font-semibold text-foreground transition-all hover:bg-secondary hover:text-primary hover:border-primary/50 cursor-pointer"
+              className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-border/80 bg-secondary/40 text-foreground transition-all hover:bg-secondary hover:text-primary hover:border-primary/50 cursor-pointer sm:w-auto sm:gap-1.5 sm:px-2.5 sm:text-xs sm:font-semibold"
             >
-              <SlidersHorizontal className="h-3.5 w-3.5 text-primary" />
+              <SlidersHorizontal className="h-4 w-4 sm:h-3.5 sm:w-3.5 text-primary" />
               <span className="hidden lg:inline">Filter</span>
             </button>
 
@@ -350,11 +351,11 @@ export function SiteHeader() {
               to="/watchlist"
               id="header-watchlist-btn"
               aria-label="Daftar tontonan"
-              className="relative inline-flex h-9 items-center gap-1.5 rounded-lg border border-border/80 bg-secondary/40 px-2.5 text-xs font-medium text-foreground transition-colors hover:bg-secondary"
+              className="relative hidden sm:inline-flex h-9 items-center gap-1.5 rounded-lg border border-border/80 bg-secondary/40 px-2.5 text-xs font-medium text-foreground transition-colors hover:bg-secondary"
               title="Watchlist tersimpan"
             >
               <Bookmark className="h-4 w-4 text-primary" />
-              <span className="hidden sm:inline">Watchlist</span>
+              <span className="hidden md:inline">Watchlist</span>
               {watchlistCount > 0 ? (
                 <span className="flex h-4.5 min-w-4.5 items-center justify-center rounded-full bg-primary px-1 text-[10px] font-bold text-primary-foreground">
                   {watchlistCount > 99 ? "99+" : watchlistCount}
