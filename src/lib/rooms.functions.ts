@@ -174,13 +174,16 @@ export const updateRoomPlayback = createServerFn({ method: "POST" })
 
     if (!user) throw new Error("Harus masuk");
 
-    const { data: member } = await supabase
+    const { data: member, error: memberError } = await supabase
       .from("room_members")
       .select("role")
       .eq("room_id", data.roomId)
       .eq("user_id", user.id)
-      .single();
+      .maybeSingle();
 
+    if (memberError) {
+      throw new Error(`Gagal memeriksa keanggotaan room: ${memberError.message}`);
+    }
     if (!member || (member.role !== "host" && member.role !== "co_host")) {
       throw new Error("Hanya host yang dapat mengontrol aba-aba pemutaran");
     }
@@ -266,12 +269,13 @@ export const kickRoomMember = createServerFn({ method: "POST" })
 
     if (!user) throw new Error("Harus masuk");
 
-    const { data: room } = await supabase
+    const { data: room, error: roomError } = await supabase
       .from("rooms")
       .select("host_id")
       .eq("id", data.roomId)
-      .single();
+      .maybeSingle();
 
+    if (roomError) throw new Error(`Gagal memeriksa room: ${roomError.message}`);
     if (!room || room.host_id !== user.id) {
       throw new Error("Hanya host yang dapat mengeluarkan anggota");
     }
@@ -321,14 +325,26 @@ export const changeRoomEpisode = createServerFn({ method: "POST" })
 
     if (!user) throw new Error("Harus masuk");
 
-    const { data: member } = await supabase
+    // Use maybeSingle() + check the error explicitly. .single() throws on
+    // zero rows AND swallows its own error if you don't destructure it --
+    // that previously meant a genuine host could still see "Hanya host
+    // yang dapat mengganti episode" whenever this lookup itself failed for
+    // any reason (RLS hiccup, network blip, etc.), not just when the role
+    // check genuinely failed.
+    const { data: member, error: memberError } = await supabase
       .from("room_members")
       .select("role")
       .eq("room_id", data.roomId)
       .eq("user_id", user.id)
-      .single();
+      .maybeSingle();
 
-    if (!member || (member.role !== "host" && member.role !== "co_host")) {
+    if (memberError) {
+      throw new Error(`Gagal memeriksa keanggotaan room: ${memberError.message}`);
+    }
+    if (!member) {
+      throw new Error("Kamu bukan anggota room ini");
+    }
+    if (member.role !== "host" && member.role !== "co_host") {
       throw new Error("Hanya host yang dapat mengganti episode");
     }
 
