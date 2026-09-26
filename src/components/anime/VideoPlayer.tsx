@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from "react";
 import videojs from "video.js";
 import type Player from "video.js/dist/types/player";
 import "video.js/dist/video-js.css";
@@ -8,7 +8,16 @@ function isDirectSource(url: string) {
   return /\.(m3u8|mp4)(\?|$)/i.test(url);
 }
 
-function NativePlayer({ src }: { src: string }) {
+export interface VideoPlayerHandle {
+  /** True only when the current source is a directly-controllable video.js player (mp4/m3u8), not a cross-origin iframe. */
+  canControl: boolean;
+  play: () => void;
+  pause: () => void;
+  seekTo: (seconds: number) => void;
+  getCurrentTime: () => number | null;
+}
+
+const NativePlayer = forwardRef<VideoPlayerHandle, { src: string }>(({ src }, ref) => {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const playerRef = useRef<Player | null>(null);
 
@@ -33,19 +42,44 @@ function NativePlayer({ src }: { src: string }) {
     };
   }, [src]);
 
-  return <div ref={containerRef} className="h-full w-full" data-vjs-player />;
-}
+  useImperativeHandle(
+    ref,
+    () => ({
+      canControl: true,
+      play: () => playerRef.current?.play(),
+      pause: () => playerRef.current?.pause(),
+      seekTo: (seconds: number) => playerRef.current?.currentTime(seconds),
+      getCurrentTime: () => playerRef.current?.currentTime() ?? null,
+    }),
+    [],
+  );
 
-export function VideoPlayer({
-  src,
-  onToggleTheater,
-  isTheater = false,
-}: {
-  src: string | null;
-  onToggleTheater?: () => void;
-  isTheater?: boolean;
-}) {
+  return <div ref={containerRef} className="h-full w-full" data-vjs-player />;
+});
+NativePlayer.displayName = "NativePlayer";
+
+export const VideoPlayer = forwardRef<
+  VideoPlayerHandle,
+  {
+    src: string | null;
+    onToggleTheater?: () => void;
+    isTheater?: boolean;
+  }
+>(function VideoPlayer({ src, onToggleTheater, isTheater = false }, ref) {
   const [hasError, setHasError] = useState(false);
+  const nativeRef = useRef<VideoPlayerHandle>(null);
+
+  useImperativeHandle(
+    ref,
+    () => ({
+      canControl: Boolean(src && isDirectSource(src)),
+      play: () => nativeRef.current?.play(),
+      pause: () => nativeRef.current?.pause(),
+      seekTo: (seconds: number) => nativeRef.current?.seekTo(seconds),
+      getCurrentTime: () => nativeRef.current?.getCurrentTime() ?? null,
+    }),
+    [src],
+  );
 
   useEffect(() => {
     setHasError(false);
@@ -60,7 +94,7 @@ export function VideoPlayer({
             <span>Menyiapkan pemutar video...</span>
           </div>
         ) : isDirectSource(src) ? (
-          <NativePlayer src={src} />
+          <NativePlayer ref={nativeRef} src={src} />
         ) : hasError ? (
           <div className="flex h-full w-full flex-col items-center justify-center gap-3 p-6 text-center text-muted-foreground">
             <AlertTriangle className="h-10 w-10 text-amber-500" />
@@ -125,4 +159,4 @@ export function VideoPlayer({
       ) : null}
     </div>
   );
-}
+});
