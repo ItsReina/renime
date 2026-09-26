@@ -67,7 +67,7 @@ function RoomPage() {
   const [showServerPanel, setShowServerPanel] = useState(false);
   const [currentStreamUrl, setCurrentStreamUrl] = useState<string | null>(null);
   const [isResolving, setIsResolving] = useState(false);
-  const [showOverlayChat, setShowOverlayChat] = useState(true);
+  const [showOverlayChat, setShowOverlayChat] = useState(false);
   const [overlayMessageInput, setOverlayMessageInput] = useState("");
   const playerRef = useRef<VideoPlayerHandle>(null);
   const lastAppliedActionRef = useRef<string | null>(null);
