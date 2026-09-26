@@ -64,8 +64,10 @@ export const VideoPlayer = forwardRef<
     src: string | null;
     onToggleTheater?: () => void;
     isTheater?: boolean;
+    /** Rendered inside the 16:9 video frame itself (e.g. an overlay chat panel), so it stays confined to the video area and not the footer row below it. */
+    overlay?: React.ReactNode;
   }
->(function VideoPlayer({ src, onToggleTheater, isTheater = false }, ref) {
+>(function VideoPlayer({ src, onToggleTheater, isTheater = false, overlay }, ref) {
   const [hasError, setHasError] = useState(false);
   const nativeRef = useRef<VideoPlayerHandle>(null);
 
@@ -123,6 +125,7 @@ export const VideoPlayer = forwardRef<
             onError={() => setHasError(true)}
           />
         )}
+        {overlay}
       </div>
 
       {src ? (
