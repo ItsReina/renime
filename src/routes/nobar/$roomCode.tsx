@@ -8,9 +8,10 @@ import {
   sendRoomMessage,
   kickRoomMember,
   endRoom,
+  changeRoomEpisode,
 } from "@/lib/rooms.functions";
 import { fetchResolveServer } from "@/lib/anime.functions";
-import { streamQuery } from "@/lib/queries";
+import { streamQuery, animeDetailQuery } from "@/lib/queries";
 import { useRoomRealtime } from "@/lib/use-room-realtime";
 import { VideoPlayer, type VideoPlayerHandle } from "@/components/anime/VideoPlayer";
 import { ServerList } from "@/components/anime/ServerList";
@@ -35,6 +36,9 @@ import {
   ChevronRight,
   X,
   Radio,
+  ListVideo,
+  Expand,
+  Shrink,
 } from "lucide-react";
 
 const REACTION_EMOJI = [
@@ -69,8 +73,11 @@ function RoomPage() {
   const [isResolving, setIsResolving] = useState(false);
   const [showOverlayChat, setShowOverlayChat] = useState(false);
   const [overlayMessageInput, setOverlayMessageInput] = useState("");
+  const [showEpisodePanel, setShowEpisodePanel] = useState(false);
+  const [isCustomFullscreen, setIsCustomFullscreen] = useState(false);
   const playerRef = useRef<VideoPlayerHandle>(null);
   const lastAppliedActionRef = useRef<string | null>(null);
+  const stageRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     const supabase = getSupabaseBrowserClient();
@@ -100,16 +107,34 @@ function RoomPage() {
     });
   }, [roomCode, navigate]);
 
+  const { messages, reactions, roomState, presence, profiles, broadcastReaction, setReady, isReady } =
+    useRoomRealtime(room?.id ?? "", currentUser);
+
+  const isHost = Boolean(room && currentUser && room.host_id === currentUser.id);
+  const isPlaying = roomState?.is_playing ?? false;
+  // The room's current episode, kept in sync for everyone via roomState
+  // (realtime). Falls back to the episode the room was created with until
+  // roomState has loaded.
+  const activeEpisodeId = roomState?.episode_id ?? room?.episode_id ?? "";
+  const activeEpisodeTitle = roomState?.episode_title ?? room?.episode_title ?? null;
+
   const stream = useQuery({
-    ...streamQuery(room?.episode_id ?? ""),
-    enabled: Boolean(room?.episode_id),
+    ...streamQuery(activeEpisodeId),
+    enabled: Boolean(activeEpisodeId),
   });
 
+  const animeDetail = useQuery({
+    ...animeDetailQuery(room?.anime_id ?? ""),
+    enabled: Boolean(room?.anime_id) && showEpisodePanel,
+  });
+
+  // When the active episode changes (own selection or host's broadcasted
+  // change), reload the stream for it.
   useEffect(() => {
     if (stream.data?.defaultStreamingUrl) {
       setCurrentStreamUrl(stream.data.defaultStreamingUrl);
     }
-  }, [stream.data?.defaultStreamingUrl]);
+  }, [stream.data?.defaultStreamingUrl, activeEpisodeId]);
 
   const qualityGroups = useMemo(() => stream.data?.servers?.qualities ?? [], [stream.data]);
 
@@ -126,11 +151,24 @@ function RoomPage() {
     }
   };
 
-  const { messages, reactions, roomState, presence, profiles, broadcastReaction, setReady, isReady } =
-    useRoomRealtime(room?.id ?? "", currentUser);
+  // Let Escape close our custom (CSS-based) fullscreen too, matching the
+  // behavior people expect from native fullscreen.
+  useEffect(() => {
+    if (!isCustomFullscreen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setIsCustomFullscreen(false);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [isCustomFullscreen]);
 
-  const isHost = Boolean(room && currentUser && room.host_id === currentUser.id);
-  const isPlaying = roomState?.is_playing ?? false;
+  const handleSelectEpisode = async (episodeId: string, episodeTitle?: string) => {
+    if (!room || !isHost || episodeId === activeEpisodeId) return;
+    setShowEpisodePanel(false);
+    await changeRoomEpisode({
+      data: { roomId: room.id, episodeId, episodeTitle: episodeTitle ?? undefined },
+    });
+  };
 
   // Apply host's play/pause/seek signal to a directly-controllable
   // player (video.js / mp4 / m3u8). Iframe-embedded sources can't be
@@ -252,7 +290,7 @@ function RoomPage() {
           </div>
           <p className="truncate pl-9 text-xs text-muted-foreground">
             {room.anime_title}
-            {room.episode_title ? ` · ${room.episode_title}` : ""}
+            {activeEpisodeTitle ? ` · ${activeEpisodeTitle}` : ""}
           </p>
         </div>
         <div className="flex shrink-0 items-center gap-2">
@@ -303,6 +341,21 @@ function RoomPage() {
 
       <div className="grid gap-4 lg:grid-cols-[1fr_360px]">
         <div className={cn("space-y-4", mobilePanel !== "player" && "hidden lg:block")}>
+          {/* stageRef wraps the video + its overlay chat together. Custom
+              fullscreen toggles CSS on this wrapper instead of calling
+              requestFullscreen() on the video/iframe itself -- iframes
+              (e.g. YouTube embeds) put ONLY themselves into native
+              fullscreen, which strands our overlay chat outside of it and
+              makes it disappear. Fullscreening this wrapper instead keeps
+              the chat visible no matter what kind of video source it is. */}
+          <div
+            ref={stageRef}
+            className={cn(
+              isCustomFullscreen &&
+                "fixed inset-0 z-50 flex flex-col items-center justify-center bg-black p-0 sm:p-4",
+            )}
+          >
+            <div className={cn(isCustomFullscreen && "w-full max-w-6xl")}>
           {stream.isPending ? (
             <div className="flex aspect-video w-full flex-col items-center justify-center gap-3 rounded-2xl border border-border/80 bg-black text-sm text-muted-foreground">
               <div className="h-8 w-8 animate-spin rounded-full border-2 border-primary border-t-transparent" />
@@ -342,6 +395,20 @@ function RoomPage() {
                     )}
                   </button>
 
+                  {/* Custom fullscreen toggle -- expands the stageRef wrapper
+                      (video + overlay chat) via CSS, NOT the browser's native
+                      Fullscreen API. Native fullscreen on an iframe/video.js
+                      element only shows that element's own subtree, which is
+                      why the overlay chat used to vanish on fullscreen. */}
+                  <button
+                    type="button"
+                    onClick={() => setIsCustomFullscreen((v) => !v)}
+                    className="absolute top-3 left-3 z-20 flex h-9 w-9 items-center justify-center rounded-full border border-white/15 bg-black/60 text-white shadow-lg backdrop-blur-sm transition-all hover:bg-black/80 cursor-pointer"
+                    aria-label={isCustomFullscreen ? "Keluar layar penuh" : "Layar penuh"}
+                  >
+                    {isCustomFullscreen ? <Shrink className="h-4 w-4" /> : <Expand className="h-4 w-4" />}
+                  </button>
+
                   {/* Floating comment-bubble overlay: chat that sits beside the video, closable */}
                   {showOverlayChat ? (
                     <div className="absolute inset-y-0 right-0 z-10 flex w-56 flex-col overflow-hidden bg-black/55 backdrop-blur-sm sm:w-60">
@@ -354,13 +421,25 @@ function RoomPage() {
                           const author = profiles[m.user_id];
                           const isMine = m.user_id === currentUser.id;
                           const displayName = isMine ? "Kamu" : (author?.displayName ?? "Penonton");
+                          const avatarUrl = isMine ? currentUser.avatarUrl : (author?.avatarUrl ?? null);
                           return (
                             <div
                               key={m.id}
-                              className="rounded-lg bg-black/40 px-2 py-1 text-[11px] leading-snug text-white"
+                              className="flex items-start gap-1.5 rounded-lg bg-black/40 px-2 py-1 text-[11px] leading-snug text-white"
                             >
-                              <span className="font-bold text-primary">{displayName}: </span>
-                              <span className="break-words">{m.content}</span>
+                              <div className="mt-0.5 h-4 w-4 shrink-0 overflow-hidden rounded-full bg-white/20">
+                                {avatarUrl ? (
+                                  <img src={avatarUrl} alt="" className="h-full w-full object-cover" />
+                                ) : (
+                                  <div className="flex h-full w-full items-center justify-center text-[8px] font-bold">
+                                    {displayName.charAt(0).toUpperCase()}
+                                  </div>
+                                )}
+                              </div>
+                              <div className="min-w-0">
+                                <span className="font-bold text-primary">{displayName}: </span>
+                                <span className="break-words">{m.content}</span>
+                              </div>
                             </div>
                           );
                         })}
@@ -389,20 +468,72 @@ function RoomPage() {
               }
             />
           )}
+            </div>
+          </div>
 
-          <div className="flex items-center justify-between gap-2">
-            <button
-              type="button"
-              onClick={() => setShowServerPanel((v) => !v)}
-              className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-border/80 bg-secondary/40 px-3 text-xs font-semibold text-foreground transition-colors hover:bg-secondary cursor-pointer"
-            >
-              <Settings2 className="h-3.5 w-3.5 text-primary" />
-              <span>Pilih Server</span>
-            </button>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setShowServerPanel((v) => !v)}
+                className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-border/80 bg-secondary/40 px-3 text-xs font-semibold text-foreground transition-colors hover:bg-secondary cursor-pointer"
+              >
+                <Settings2 className="h-3.5 w-3.5 text-primary" />
+                <span>Pilih Server</span>
+              </button>
+              {isHost ? (
+                <button
+                  type="button"
+                  onClick={() => setShowEpisodePanel((v) => !v)}
+                  className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-border/80 bg-secondary/40 px-3 text-xs font-semibold text-foreground transition-colors hover:bg-secondary cursor-pointer"
+                >
+                  <ListVideo className="h-3.5 w-3.5 text-primary" />
+                  <span>Ganti Episode</span>
+                </button>
+              ) : null}
+            </div>
             {isResolving ? (
               <span className="text-xs text-muted-foreground">Mengganti server...</span>
             ) : null}
           </div>
+
+          {showEpisodePanel && isHost ? (
+            <div className="rounded-2xl border border-border/80 bg-card/60 p-4">
+              <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                Pilih Episode (akan berganti untuk semua orang di room)
+              </p>
+              {animeDetail.isPending ? (
+                <p className="text-xs text-muted-foreground">Memuat daftar episode...</p>
+              ) : animeDetail.error ? (
+                <p className="text-xs text-muted-foreground">Gagal memuat daftar episode.</p>
+              ) : (animeDetail.data?.episodes?.length ?? 0) === 0 ? (
+                <p className="text-xs text-muted-foreground">Belum ada episode tersedia.</p>
+              ) : (
+                <div className="grid max-h-64 grid-cols-4 gap-1.5 overflow-y-auto sm:grid-cols-6">
+                  {[...(animeDetail.data?.episodes ?? [])]
+                    .sort((a, b) => a.number - b.number)
+                    .map((ep) => {
+                      const isActive = ep.id === activeEpisodeId;
+                      return (
+                        <button
+                          key={ep.id}
+                          type="button"
+                          onClick={() => handleSelectEpisode(ep.id, ep.title)}
+                          className={cn(
+                            "rounded-lg border px-2 py-1.5 text-[11px] font-semibold transition-colors cursor-pointer",
+                            isActive
+                              ? "border-primary bg-primary text-primary-foreground"
+                              : "border-border/80 bg-secondary/40 text-foreground hover:border-primary/50 hover:bg-secondary",
+                          )}
+                        >
+                          Eps {ep.number}
+                        </button>
+                      );
+                    })}
+                </div>
+              )}
+            </div>
+          ) : null}
 
           {showServerPanel ? (
             <div className="rounded-2xl border border-border/80 bg-card/60 p-4">
