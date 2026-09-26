@@ -303,7 +303,7 @@ function HomePage() {
 
       <AnimeGachaModal open={gachaOpen} onOpenChange={setGachaOpen} />
 
-      <SearchFilterPanel open={filterOpen} onOpenChange={setFilterOpen} />
+      <SearchFilterPanel isOpen={filterOpen} onClose={() => setFilterOpen(false)} />
     </div>
   );
 }
