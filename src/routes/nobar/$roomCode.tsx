@@ -67,9 +67,8 @@ function RoomPage() {
   const [showServerPanel, setShowServerPanel] = useState(false);
   const [currentStreamUrl, setCurrentStreamUrl] = useState<string | null>(null);
   const [isResolving, setIsResolving] = useState(false);
-  const chatEndRef = useRef<HTMLDivElement>(null);
-  const chatScrollRef = useRef<HTMLDivElement>(null);
-  const isNearBottomRef = useRef(true);
+  const [showOverlayChat, setShowOverlayChat] = useState(true);
+  const [overlayMessageInput, setOverlayMessageInput] = useState("");
   const playerRef = useRef<VideoPlayerHandle>(null);
   const lastAppliedActionRef = useRef<string | null>(null);
 
@@ -133,22 +132,6 @@ function RoomPage() {
   const isHost = Boolean(room && currentUser && room.host_id === currentUser.id);
   const isPlaying = roomState?.is_playing ?? false;
 
-  // Only auto-scroll the chat to the newest message when the user is
-  // already near the bottom. If they've scrolled up to read older
-  // messages, new messages must not yank them back down.
-  useEffect(() => {
-    if (isNearBottomRef.current) {
-      chatEndRef.current?.scrollIntoView({ behavior: "smooth" });
-    }
-  }, [messages]);
-
-  const handleChatScroll = () => {
-    const el = chatScrollRef.current;
-    if (!el) return;
-    const distanceFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
-    isNearBottomRef.current = distanceFromBottom < 80;
-  };
-
   // Apply host's play/pause/seek signal to a directly-controllable
   // player (video.js / mp4 / m3u8). Iframe-embedded sources can't be
   // driven from JS across origins, so for those this only updates the
@@ -187,6 +170,14 @@ function RoomPage() {
     if (!messageInput.trim() || !room) return;
     const content = messageInput;
     setMessageInput("");
+    await sendRoomMessage({ data: { roomId: room.id, content } });
+  };
+
+  const handleSendOverlayMessage = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!overlayMessageInput.trim() || !room) return;
+    const content = overlayMessageInput;
+    setOverlayMessageInput("");
     await sendRoomMessage({ data: { roomId: room.id, content } });
   };
 
@@ -329,7 +320,74 @@ function RoomPage() {
               </button>
             </div>
           ) : (
-            <VideoPlayer ref={playerRef} src={currentStreamUrl} />
+            <VideoPlayer
+              ref={playerRef}
+              src={currentStreamUrl}
+              overlay={
+                <>
+                  {/* Toggle button for the overlay chat, pinned to the video's edge */}
+                  <button
+                    type="button"
+                    onClick={() => setShowOverlayChat((v) => !v)}
+                    className={cn(
+                      "absolute top-3 z-20 flex h-9 w-9 items-center justify-center rounded-full border border-white/15 bg-black/60 text-white shadow-lg backdrop-blur-sm transition-all hover:bg-black/80 cursor-pointer",
+                      showOverlayChat ? "right-[15.5rem] sm:right-[16.5rem]" : "right-3",
+                    )}
+                    aria-label={showOverlayChat ? "Tutup obrolan" : "Buka obrolan"}
+                  >
+                    {showOverlayChat ? (
+                      <ChevronRight className="h-4 w-4" />
+                    ) : (
+                      <MessageCircle className="h-4 w-4" />
+                    )}
+                  </button>
+
+                  {/* Floating comment-bubble overlay: chat that sits beside the video, closable */}
+                  {showOverlayChat ? (
+                    <div className="absolute inset-y-0 right-0 z-10 flex w-56 flex-col overflow-hidden bg-black/55 backdrop-blur-sm sm:w-60">
+                      <div className="flex items-center gap-1.5 px-3 py-2 text-[11px] font-bold text-white/90">
+                        <MessageCircle className="h-3 w-3" />
+                        <span>Obrolan Nobar</span>
+                      </div>
+                      <div className="flex-1 space-y-1.5 overflow-y-auto px-2.5 pb-2 [scrollbar-width:thin]">
+                        {messages.slice(-40).map((m) => {
+                          const author = profiles[m.user_id];
+                          const isMine = m.user_id === currentUser.id;
+                          const displayName = isMine ? "Kamu" : (author?.displayName ?? "Penonton");
+                          return (
+                            <div
+                              key={m.id}
+                              className="rounded-lg bg-black/40 px-2 py-1 text-[11px] leading-snug text-white"
+                            >
+                              <span className="font-bold text-primary">{displayName}: </span>
+                              <span className="break-words">{m.content}</span>
+                            </div>
+                          );
+                        })}
+                      </div>
+                      <form onSubmit={handleSendOverlayMessage} className="flex items-center gap-1.5 p-2">
+                        <input
+                          type="text"
+                          value={overlayMessageInput}
+                          onChange={(e) => setOverlayMessageInput(e.target.value)}
+                          placeholder="Ketik pesan..."
+                          maxLength={500}
+                          className="h-8 flex-1 rounded-lg border border-white/15 bg-black/40 px-2.5 text-[11px] text-white placeholder:text-white/50 focus:border-primary/60 focus:outline-hidden"
+                        />
+                        <button
+                          type="submit"
+                          disabled={!overlayMessageInput.trim()}
+                          className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-primary text-primary-foreground transition-all hover:bg-primary/90 active:scale-95 disabled:opacity-40 cursor-pointer"
+                          aria-label="Kirim pesan"
+                        >
+                          <Send className="h-3.5 w-3.5" />
+                        </button>
+                      </form>
+                    </div>
+                  ) : null}
+                </>
+              }
+            />
           )}
 
           <div className="flex items-center justify-between gap-2">
@@ -516,11 +574,7 @@ function RoomPage() {
               <span className="text-xs font-bold text-foreground">Obrolan Nobar</span>
             </div>
 
-            <div
-              ref={chatScrollRef}
-              onScroll={handleChatScroll}
-              className="flex-1 space-y-3 overflow-y-auto p-3.5"
-            >
+            <div className="flex-1 space-y-3 overflow-y-auto p-3.5">
               {messages.length === 0 ? (
                 <p className="py-8 text-center text-xs text-muted-foreground">
                   Belum ada obrolan. Sapa teman nobarmu!
@@ -561,7 +615,6 @@ messages.map((m) => {
                   );
                 })
               )}
-              <div ref={chatEndRef} />
             </div>
 
             <form onSubmit={handleSendMessage} className="flex items-center gap-2 border-t border-border/60 p-2.5">
