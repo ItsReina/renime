@@ -2,25 +2,30 @@ import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { ThemeToggle } from "./ThemeToggle";
 import { SearchFilterPanel } from "./SearchFilterPanel";
-import { AnimeGachaModal } from "./AnimeGachaModal";
 import { SpotlightSearchModal } from "./SpotlightSearchModal";
+import { LoginModal } from "./LoginModal";
 import { readWatchlist } from "@/lib/watchlist";
 import { useQuery } from "@tanstack/react-query";
 import { searchQuery } from "@/lib/queries";
+import { getSupabaseBrowserClient } from "@/lib/supabase-client";
+import { signOut } from "@/lib/auth";
 import {
+  ArrowRight,
   Bookmark,
   CalendarDays,
   CheckCircle2,
-  Dices,
   Flame,
   History,
   Home,
+  LogOut,
   Loader2,
   Menu,
   Play,
   Search,
   SlidersHorizontal,
   Tags,
+  User,
+  Users,
   X,
 } from "lucide-react";
 
@@ -29,6 +34,12 @@ interface NavItem {
   label: string;
   icon: typeof Home;
   search?: Record<string, unknown>;
+}
+
+interface SessionState {
+  id: string;
+  displayName: string | null;
+  avatarUrl: string | null;
 }
 
 const NAV_MAIN: readonly NavItem[] = [
@@ -50,11 +61,14 @@ export function SiteHeader() {
   const [debouncedTerm, setDebouncedTerm] = useState("");
   const [showSearchDropdown, setShowSearchDropdown] = useState(false);
   const [showFilterPanel, setShowFilterPanel] = useState(false);
-  const [showGachaModal, setShowGachaModal] = useState(false);
   const [showSpotlight, setShowSpotlight] = useState(false);
+  const [showLogin, setShowLogin] = useState(false);
+  const [showUserMenu, setShowUserMenu] = useState(false);
   const [watchlistCount, setWatchlistCount] = useState(0);
+  const [session, setSession] = useState<SessionState | null>(null);
   const searchContainerRef = useRef<HTMLDivElement>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
+  const userMenuRef = useRef<HTMLDivElement>(null);
   const navigate = useNavigate();
 
   useEffect(() => {
@@ -64,6 +78,47 @@ export function SiteHeader() {
     updateCount();
     window.addEventListener("watchlist-updated", updateCount);
     return () => window.removeEventListener("watchlist-updated", updateCount);
+  }, []);
+
+  useEffect(() => {
+    const supabase = getSupabaseBrowserClient();
+
+    supabase.auth.getUser().then(({ data }) => {
+      if (!data.user) return;
+      supabase
+        .from("profiles")
+        .select("display_name, avatar_url")
+        .eq("id", data.user.id)
+        .single()
+        .then(({ data: profile }) => {
+          setSession({
+            id: data.user!.id,
+            displayName: profile?.display_name ?? data.user!.email ?? null,
+            avatarUrl: profile?.avatar_url ?? null,
+          });
+        });
+    });
+
+    const { data: subscription } = supabase.auth.onAuthStateChange((_event, newSession) => {
+      if (!newSession?.user) {
+        setSession(null);
+        return;
+      }
+      supabase
+        .from("profiles")
+        .select("display_name, avatar_url")
+        .eq("id", newSession.user.id)
+        .single()
+        .then(({ data: profile }) => {
+          setSession({
+            id: newSession.user.id,
+            displayName: profile?.display_name ?? newSession.user.email ?? null,
+            avatarUrl: profile?.avatar_url ?? null,
+          });
+        });
+    });
+
+    return () => subscription.subscription.unsubscribe();
   }, []);
 
   useEffect(() => {
@@ -80,12 +135,14 @@ export function SiteHeader() {
       if (searchContainerRef.current && !searchContainerRef.current.contains(e.target as Node)) {
         setShowSearchDropdown(false);
       }
+      if (userMenuRef.current && !userMenuRef.current.contains(e.target as Node)) {
+        setShowUserMenu(false);
+      }
     };
     document.addEventListener("mousedown", handleClickOutside);
     return () => document.removeEventListener("mousedown", handleClickOutside);
   }, []);
 
-  // Keyboard shortcut Ctrl+K or Cmd+K to open Spotlight Command Palette
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (
@@ -127,7 +184,6 @@ export function SiteHeader() {
 
       <header className="sticky top-0 z-50 border-b border-border/80 bg-background/90 backdrop-blur-md">
         <div className="mx-auto flex h-16 max-w-7xl items-center justify-between gap-3 px-4 sm:px-6">
-          {/* Left: Brand Logo & Desktop Nav */}
           <div className="flex items-center gap-6 lg:gap-8">
             <Link
               to="/"
@@ -138,11 +194,10 @@ export function SiteHeader() {
                 <Play className="h-4 w-4 fill-current ml-0.5" />
               </div>
               <span className="flex items-center tracking-tight text-base font-extrabold sm:text-lg">
-                nonton<span className="text-primary font-bold">ime</span>
+                Re<span className="text-primary font-bold">nime</span>
               </span>
             </Link>
 
-            {/* Desktop Navigation Links */}
             <nav id="desktop-main-nav" className="hidden lg:flex items-center gap-1">
               {NAV_MAIN.map((item) => {
                 const Icon = item.icon;
@@ -164,9 +219,7 @@ export function SiteHeader() {
             </nav>
           </div>
 
-          {/* Center/Right: Search Bar & Actions */}
           <div className="flex items-center gap-2 sm:gap-3">
-            {/* Desktop Instant Search Bar */}
             <div ref={searchContainerRef} className="relative hidden md:block w-64 lg:w-76">
               <form onSubmit={handleSearchSubmit} className="relative">
                 <Search className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground" />
@@ -199,7 +252,6 @@ export function SiteHeader() {
                 )}
               </form>
 
-              {/* Instant Search Dropdown Popover */}
               {showSearchDropdown && debouncedTerm ? (
                 <div className="absolute right-0 top-11 z-50 w-84 overflow-hidden rounded-xl border border-border bg-card p-2 shadow-xl">
                   <div className="flex items-center justify-between border-b border-border/60 px-2.5 py-1.5 text-[11px] font-semibold text-muted-foreground">
@@ -252,15 +304,15 @@ export function SiteHeader() {
                   <button
                     type="button"
                     onClick={handleSearchSubmit}
-                    className="block w-full border-t border-border/60 pt-2 pb-1 text-center text-xs font-semibold text-primary hover:text-primary/80 transition-colors"
+                    className="flex w-full items-center justify-center gap-1 border-t border-border/60 pt-2 pb-1 text-center text-xs font-semibold text-primary hover:text-primary/80 transition-colors"
                   >
-                    Lihat Semua Hasil Pencarian →
+                    <span>Lihat Semua Hasil Pencarian</span>
+                    <ArrowRight className="h-3.5 w-3.5" />
                   </button>
                 </div>
               ) : null}
             </div>
 
-            {/* Spotlight Search Command Palette Trigger */}
             <button
               type="button"
               onClick={() => setShowSpotlight(true)}
@@ -274,7 +326,6 @@ export function SiteHeader() {
               </kbd>
             </button>
 
-            {/* Filter & Discover Quick Button */}
             <button
               type="button"
               onClick={() => setShowFilterPanel(true)}
@@ -285,23 +336,11 @@ export function SiteHeader() {
               <span className="hidden lg:inline">Filter</span>
             </button>
 
-            {/* Random / Gacha Roulette Button */}
-            <button
-              type="button"
-              onClick={() => setShowGachaModal(true)}
-              title="Acak Anime / Mau Nonton Apa?"
-              className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-primary/30 bg-primary/10 px-2.5 text-xs font-bold text-primary transition-all hover:bg-primary/20 hover:scale-102 active:scale-95 cursor-pointer"
-            >
-              <Dices className="h-4 w-4" />
-              <span className="hidden md:inline">Acak</span>
-            </button>
-
-            {/* Watchlist Quick Button with Counter */}
             <Link
               to="/watchlist"
               id="header-watchlist-btn"
               aria-label="Daftar tontonan"
-              className="relative inline-flex h-9 items-center gap-1.5 rounded-lg border border-border/80 bg-secondary/40 px-2.5 text-xs font-medium text-foreground transition-colors hover:bg-secondary"
+              className="relative hidden sm:inline-flex h-9 items-center gap-1.5 rounded-lg border border-border/80 bg-secondary/40 px-2.5 text-xs font-medium text-foreground transition-colors hover:bg-secondary"
               title="Watchlist tersimpan"
             >
               <Bookmark className="h-4 w-4 text-primary" />
@@ -313,7 +352,6 @@ export function SiteHeader() {
               ) : null}
             </Link>
 
-            {/* History Link (Desktop/Tablet) */}
             <Link
               to="/riwayat"
               id="header-history-btn"
@@ -325,10 +363,72 @@ export function SiteHeader() {
               <span className="hidden md:inline">Riwayat</span>
             </Link>
 
-            {/* Theme Toggle */}
             <ThemeToggle />
 
-            {/* Mobile Menu Hamburger */}
+            {session ? (
+              <div ref={userMenuRef} className="relative">
+                <button
+                  type="button"
+                  onClick={() => setShowUserMenu((v) => !v)}
+                  aria-label="Menu akun"
+                  className="flex h-9 w-9 items-center justify-center overflow-hidden rounded-full border border-border/80 bg-secondary/40 transition-colors hover:bg-secondary cursor-pointer"
+                >
+                  {session.avatarUrl ? (
+                    <img
+                      src={session.avatarUrl}
+                      alt={session.displayName ?? "Akun"}
+                      className="h-full w-full object-cover"
+                    />
+                  ) : (
+                    <User className="h-4 w-4 text-muted-foreground" />
+                  )}
+                </button>
+
+                {showUserMenu ? (
+                  <div className="absolute right-0 top-11 z-50 w-56 overflow-hidden rounded-xl border border-border bg-card p-1.5 shadow-xl">
+                    <div className="px-2.5 py-2 border-b border-border/60 mb-1">
+                      <p className="line-clamp-1 text-xs font-semibold text-foreground">
+                        {session.displayName}
+                      </p>
+                    </div>
+                    <Link
+                      to="/profil"
+                      onClick={() => setShowUserMenu(false)}
+                      className="flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-xs font-medium text-foreground transition-colors hover:bg-secondary"
+                    >
+                      <User className="h-3.5 w-3.5 text-muted-foreground" />
+                      <span>Profil Saya</span>
+                    </Link>
+                    <Link
+                      to="/nobar"
+                      onClick={() => setShowUserMenu(false)}
+                      className="flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-xs font-medium text-foreground transition-colors hover:bg-secondary"
+                    >
+                      <Users className="h-3.5 w-3.5 text-muted-foreground" />
+                      <span>Nobar</span>
+                    </Link>
+                    <button
+                      type="button"
+                      onClick={signOut}
+                      className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-xs font-medium text-red-500 transition-colors hover:bg-red-500/10 cursor-pointer"
+                    >
+                      <LogOut className="h-3.5 w-3.5" />
+                      <span>Keluar</span>
+                    </button>
+                  </div>
+                ) : null}
+              </div>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setShowLogin(true)}
+                className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-primary px-3.5 text-xs font-bold text-primary-foreground shadow-xs shadow-primary/30 transition-all hover:bg-primary/90 active:scale-95 cursor-pointer"
+              >
+                <User className="h-3.5 w-3.5" />
+                <span>Masuk</span>
+              </button>
+            )}
+
             <button
               id="mobile-menu-toggle"
               type="button"
@@ -341,14 +441,12 @@ export function SiteHeader() {
           </div>
         </div>
 
-        {/* Mobile Navigation Drawer */}
         {open ? (
           <div
             id="mobile-navigation-drawer"
             className="border-t border-border bg-card/98 px-4 py-4 backdrop-blur-md lg:hidden"
           >
             <div className="space-y-4">
-              {/* Mobile Menu Search */}
               <form onSubmit={handleSearchSubmit} className="relative">
                 <Search className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground" />
                 <input
@@ -360,7 +458,6 @@ export function SiteHeader() {
                 />
               </form>
 
-              {/* Main Categories Section */}
               <div>
                 <p className="px-1 mb-2 text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
                   Jelajahi
@@ -387,7 +484,6 @@ export function SiteHeader() {
                 </div>
               </div>
 
-              {/* User Collections Section */}
               <div>
                 <p className="px-1 mb-2 text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
                   Koleksi Saya
@@ -420,23 +516,30 @@ export function SiteHeader() {
                   })}
                 </div>
               </div>
+
+              {!session ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setOpen(false);
+                    setShowLogin(true);
+                  }}
+                  className="flex w-full items-center justify-center gap-2 rounded-lg bg-primary p-2.5 text-xs font-bold text-primary-foreground cursor-pointer"
+                >
+                  <User className="h-4 w-4" />
+                  <span>Masuk ke Akun</span>
+                </button>
+              ) : null}
             </div>
           </div>
         ) : null}
       </header>
 
-      {/* Overlay Search & Filter Drawer Panel */}
       <SearchFilterPanel isOpen={showFilterPanel} onClose={() => setShowFilterPanel(false)} />
 
-      {/* Anime Gacha Roulette Modal */}
-      <AnimeGachaModal open={showGachaModal} onOpenChange={setShowGachaModal} />
+      <SpotlightSearchModal open={showSpotlight} onOpenChange={setShowSpotlight} />
 
-      {/* Spotlight Command Palette Search Modal (⌘K) */}
-      <SpotlightSearchModal
-        open={showSpotlight}
-        onOpenChange={setShowSpotlight}
-        onOpenGacha={() => setShowGachaModal(true)}
-      />
+      <LoginModal open={showLogin} onOpenChange={setShowLogin} />
     </>
   );
 }
