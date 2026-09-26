@@ -370,18 +370,19 @@ function RoomPage() {
             ref={stageRef}
             className={cn(
               isCustomFullscreen &&
-                "fixed inset-0 z-50 flex items-center justify-center bg-black/98 p-2 backdrop-blur-xl sm:p-6",
+                "fixed inset-0 z-50 flex flex-col items-center overflow-y-auto bg-black/98 backdrop-blur-xl",
             )}
           >
-            {/* Keeps the frame at a true 16:9 and caps both its width and
-                height to the viewport, so on wide desktop screens it
-                doesn't stretch into an oversized letterboxed strip, and on
-                mobile it never overflows above/below the safe viewport. */}
+            {/* Video stays a true 16:9 and is capped so it never eats the
+                whole viewport height -- leaving room for the chat panel
+                stacked below it, as requested (video on top, chat below
+                when in fullscreen), instead of chat floating on top of it. */}
             <div
               className={cn(
-                isCustomFullscreen && "aspect-video max-h-[92vh] w-full max-w-[min(94vw,163vh)]",
+                isCustomFullscreen && "w-full max-w-5xl shrink-0 px-2 pt-2 sm:px-6 sm:pt-6",
               )}
             >
+              <div className={cn(isCustomFullscreen && "aspect-video max-h-[62vh] w-full overflow-hidden rounded-xl shadow-2xl")}>
           {stream.isPending || (!currentStreamUrl && !stream.error) ? (
             <div className="flex aspect-video w-full flex-col items-center justify-center gap-3 rounded-2xl border border-border/80 bg-black text-sm text-muted-foreground">
               <div className="h-8 w-8 animate-spin rounded-full border-2 border-primary border-t-transparent" />
@@ -439,8 +440,11 @@ function RoomPage() {
                     )}
                   </button>
 
-                  {/* Floating comment-bubble overlay: chat that sits beside the video, closable */}
-                  {showOverlayChat ? (
+                  {/* Floating comment-bubble overlay: chat that sits beside
+                      the video, closable. Only used outside fullscreen --
+                      in fullscreen the chat is rendered stacked below the
+                      video instead (see below), not floating on top of it. */}
+                  {showOverlayChat && !isCustomFullscreen ? (
                     <div className="absolute inset-y-0 right-0 z-10 flex w-[13rem] flex-col overflow-hidden border-l border-white/10 bg-black/60 backdrop-blur-md sm:w-[15.5rem]">
                       <div className="flex items-center gap-1.5 border-b border-white/10 px-3 py-2.5 text-[11px] font-bold tracking-wide text-white/90">
                         <MessageCircle className="h-3 w-3 text-primary" />
@@ -501,7 +505,79 @@ function RoomPage() {
               }
             />
           )}
+              </div>
             </div>
+
+            {/* Chat panel stacked below the video, full width -- shown only
+                in fullscreen mode. Toggleable the same way as the floating
+                overlay outside fullscreen. */}
+            {isCustomFullscreen ? (
+              <div className="flex w-full max-w-5xl flex-1 flex-col overflow-hidden px-2 pb-2 sm:px-6 sm:pb-6">
+                <button
+                  type="button"
+                  onClick={() => setShowOverlayChat((v) => !v)}
+                  className="mt-3 mb-2 inline-flex h-8 w-fit items-center gap-1.5 self-center rounded-full border border-white/10 bg-white/5 px-3.5 text-[11px] font-semibold text-white/80 backdrop-blur-md transition-all hover:bg-white/10 cursor-pointer"
+                >
+                  <MessageCircle className="h-3.5 w-3.5 text-primary" />
+                  <span>{showOverlayChat ? "Sembunyikan Obrolan" : "Tampilkan Obrolan"}</span>
+                  <ChevronRight className={cn("h-3 w-3 transition-transform", showOverlayChat ? "-rotate-90" : "rotate-90")} />
+                </button>
+
+                {showOverlayChat ? (
+                  <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl border border-white/10 bg-white/5 backdrop-blur-md">
+                    <div className="flex-1 space-y-1.5 overflow-y-auto px-3 py-3 [scrollbar-width:thin]">
+                      {messages.slice(-60).map((m) => {
+                        const author = profiles[m.user_id];
+                        const isMine = m.user_id === currentUser.id;
+                        const displayName = isMine ? "Kamu" : (author?.displayName ?? "Penonton");
+                        const avatarUrl = isMine ? currentUser.avatarUrl : (author?.avatarUrl ?? null);
+                        return (
+                          <div
+                            key={m.id}
+                            className="flex items-start gap-2 rounded-xl bg-white/5 px-2.5 py-1.5 text-xs leading-snug text-white"
+                          >
+                            <div className="mt-0.5 h-5 w-5 shrink-0 overflow-hidden rounded-full bg-white/15 ring-1 ring-white/10">
+                              {avatarUrl ? (
+                                <img src={avatarUrl} alt="" className="h-full w-full object-cover" />
+                              ) : (
+                                <div className="flex h-full w-full items-center justify-center text-[9px] font-bold">
+                                  {displayName.charAt(0).toUpperCase()}
+                                </div>
+                              )}
+                            </div>
+                            <div className="min-w-0">
+                              <span className="font-bold text-primary">{displayName}: </span>
+                              <span className="break-words text-white/90">{m.content}</span>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                    <form
+                      onSubmit={handleSendOverlayMessage}
+                      className="flex items-center gap-2 border-t border-white/10 p-2.5"
+                    >
+                      <input
+                        type="text"
+                        value={overlayMessageInput}
+                        onChange={(e) => setOverlayMessageInput(e.target.value)}
+                        placeholder="Ketik pesan..."
+                        maxLength={500}
+                        className="h-9 min-w-0 flex-1 rounded-lg border border-white/10 bg-white/5 px-3 text-xs text-white placeholder:text-white/40 focus:border-primary/60 focus:outline-hidden"
+                      />
+                      <button
+                        type="submit"
+                        disabled={!overlayMessageInput.trim()}
+                        className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-primary text-primary-foreground transition-all hover:bg-primary/90 active:scale-95 disabled:opacity-40 cursor-pointer"
+                        aria-label="Kirim pesan"
+                      >
+                        <Send className="h-4 w-4" />
+                      </button>
+                    </form>
+                  </div>
+                ) : null}
+              </div>
+            ) : null}
           </div>
 
           <div className="flex flex-wrap items-center justify-between gap-2">
