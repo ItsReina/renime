@@ -34,7 +34,7 @@ export const Route = createFileRoute("/")({
   },
   head: () => ({
     meta: [
-      { title: "Renime — Streaming Anime Subtitle Indonesia Terbaru" },
+      { title: "Renime - Streaming Anime Subtitle Indonesia Terbaru" },
       {
         name: "description",
         content:
@@ -215,7 +215,7 @@ function HomePage() {
       />
 
       <Shelf
-        title="Sedang Tayang (Ongoing)"
+        title="Sedang Tayang"
         icon={Flame}
         items={data?.hot ?? []}
         isLoading={isPending}
@@ -224,7 +224,7 @@ function HomePage() {
       />
 
       <Shelf
-        title="Anime Tamat Terbaru (Completed)"
+        title="Anime Tamat Terbaru"
         icon={CheckCircle2}
         items={data?.popular ?? []}
         isLoading={isPending}
