@@ -12,12 +12,9 @@
     "build:dev": "vite build --mode development",
     "preview": "vite preview --host 0.0.0.0 --port 3000",
     "lint": "eslint .",
-    "format": "prettier --write .",
-    "cap:sync": "cap sync android"
+    "format": "prettier --write ."
   },
   "dependencies": {
-    "@capacitor/android": "^7.0.0",
-    "@capacitor/core": "^7.0.0",
     "@hookform/resolvers": "^5.2.2",
     "@radix-ui/react-accordion": "^1.2.12",
     "@radix-ui/react-alert-dialog": "^1.1.15",
@@ -49,10 +46,10 @@
     "@supabase/supabase-js": "^2.49.1",
     "@tailwindcss/vite": "^4.2.1",
     "@tanstack/react-query": "^5.101.1",
-    "@tanstack/react-router": "1.170.27",
-    "@tanstack/react-router-ssr-query": "1.167.3",
-    "@tanstack/react-start": "1.168.60",
-    "@tanstack/router-plugin": "1.168.30",
+    "@tanstack/react-router": "^1.170.27",
+    "@tanstack/react-router-ssr-query": "^1.167.3",
+    "@tanstack/react-start": "^1.168.44",
+    "@tanstack/router-plugin": "^1.168.30",
     "@types/video.js": "^7.3.58",
     "cheerio": "^1.2.0",
     "class-variance-authority": "^0.7.1",
@@ -79,7 +76,6 @@
     "zod": "^3.24.2"
   },
   "devDependencies": {
-    "@capacitor/cli": "^7.0.0",
     "@eslint/js": "^9.32.0",
     "@types/node": "^22.16.5",
     "@types/react": "^19.2.0",
